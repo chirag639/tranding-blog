@@ -1,0 +1,291 @@
+"""Web app: public blog + admin dashboard + 24x7 agent scheduler. Start: uvicorn app.main:app"""
+import hmac
+import os
+import secrets
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Body, FastAPI, Form, HTTPException, Request
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
+                               Response)
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import blog, llm, settings as settings_mod
+from .common import STATIC_DIR, log
+from .engine import AGENTS, Engine
+from .images import make_og
+from .store import Store
+
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+CRON_KEY = os.getenv("CRON_KEY", "")
+OG_DIR = Path(os.getenv("OG_CACHE", "/tmp/og-cache"))
+
+store = Store()
+engine = Engine(store)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    if os.getenv("DISABLE_SCHEDULER") != "1":
+        threading.Thread(target=engine.scheduler_loop, daemon=True).start()
+    log(f"App ready — storage: {store.kind}")
+    yield
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY, max_age=60 * 60 * 24 * 30, https_only=False)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def S():
+    return settings_mod.load(store)
+
+
+def base_url(request: Request, s):
+    return s["site_url"] or str(request.base_url).rstrip("/")
+
+
+def authed(request: Request):
+    if not request.session.get("admin"):
+        raise HTTPException(401, "login required")
+
+
+# ============================================================== admin
+@app.get("/admin", response_class=HTMLResponse)
+@app.get("/admin/", response_class=HTMLResponse)
+def admin_page(request: Request):
+    if not request.session.get("admin"):
+        return RedirectResponse("/admin/login", 303)
+    return HTMLResponse((Path(__file__).parent.parent / "templates" / "admin" / "dashboard.html").read_text(encoding="utf-8"))
+
+
+@app.get("/admin/login", response_class=HTMLResponse)
+def login_page(error: str = ""):
+    html = (Path(__file__).parent.parent / "templates" / "admin" / "login.html").read_text(encoding="utf-8")
+    note = "" if ADMIN_PASSWORD else "⚠️ ADMIN_PASSWORD सेट नहीं है — अभी पासवर्ड: admin123 (Render में बदलें)"
+    return HTMLResponse(html.replace("{{error}}", "गलत पासवर्ड" if error else "").replace("{{note}}", note))
+
+
+@app.post("/admin/login")
+def login(request: Request, password: str = Form(...)):
+    if hmac.compare_digest(password, ADMIN_PASSWORD or "admin123"):
+        request.session["admin"] = True
+        return RedirectResponse("/admin", 303)
+    return RedirectResponse("/admin/login?error=1", 303)
+
+
+@app.get("/admin/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/admin/login", 303)
+
+
+@app.get("/api/live")
+def api_live(request: Request, after: int = 0):
+    authed(request)
+    return {"state": engine.state, "events": engine.events_after(after)[-150:], "stats": engine.stats()}
+
+
+@app.get("/api/overview")
+def api_overview(request: Request):
+    authed(request)
+    s = S()
+    posts = [{k: p.get(k) for k in ("slug", "title", "date", "word_count", "provider", "category", "traffic", "topic")}
+             for p in store.posts()[:300]]
+    keys = {name: bool(os.getenv(env)) for name, (env, _) in llm.PROVIDERS.items()}
+    return {"settings": s, "agents": AGENTS, "posts": posts, "topics": store.recent("topics", 120),
+            "runs": store.recent("runs", 60), "keys": keys, "storage": store.kind,
+            "base": base_url(request, s), "cron_url": f"{base_url(request, s)}/cron?key={CRON_KEY}" if CRON_KEY else "",
+            "password_default": not ADMIN_PASSWORD}
+
+
+@app.post("/api/settings")
+def api_settings(request: Request, data: dict = Body(...)):
+    authed(request)
+    s = settings_mod.update(store, data)
+    engine.emit("scout", "⚙️ सेटिंग्स अपडेट हुईं", "info")
+    return {"ok": True, "settings": s}
+
+
+@app.post("/api/toggle")
+def api_toggle(request: Request, data: dict = Body(...)):
+    authed(request)
+    on = bool(data.get("enabled"))
+    settings_mod.update(store, {"enabled": on})
+    if not on:
+        engine.stop()
+    engine.emit("scout", "🟢 एजेंट चालू (ON)" if on else "🔴 एजेंट बंद (OFF)", "ok" if on else "warn")
+    return {"ok": True, "enabled": on}
+
+
+@app.post("/api/run")
+def api_run(request: Request, data: dict = Body(default={})):
+    authed(request)
+    started = engine.start(manual=True, posts=max(1, min(10, int(data.get("posts") or S()["posts_per_run"]))))
+    return {"ok": started, "msg": "शुरू हो गया" if started else "पहले से काम चल रहा है"}
+
+
+@app.post("/api/stop")
+def api_stop(request: Request):
+    authed(request)
+    engine.stop()
+    engine.emit("scout", "⏹️ रोकने का आदेश मिला — मौजूदा टॉपिक के बाद रुकेगा", "warn")
+    return {"ok": True}
+
+
+@app.delete("/api/posts/{slug}")
+def api_delete(request: Request, slug: str):
+    authed(request)
+    store.delete_post(slug)
+    engine.emit("publisher", f"🗑️ पोस्ट हटाई: {slug}", "warn")
+    return {"ok": True}
+
+
+# ============================================================== keep-alive / cron
+@app.get("/health")
+def health():
+    return {"ok": True, "running": engine.state["running"]}
+
+
+@app.get("/cron")
+def cron(key: str = ""):
+    if not CRON_KEY or not hmac.compare_digest(key, CRON_KEY):
+        raise HTTPException(403)
+    engine.tick()
+    return {"ok": True, "running": engine.state["running"], "next_run_at": engine.next_run_at().isoformat()}
+
+
+# ============================================================== public blog
+@app.get("/style.css")
+def css():
+    return FileResponse(STATIC_DIR / "style.css", media_type="text/css", headers={"Cache-Control": "public, max-age=3600"})
+
+
+def _img(path: Path, maker):
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        maker(path)
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=604800"})
+
+
+@app.get("/og/{slug}.jpg")
+def og(slug: str):
+    p = store.post(slug)
+    if not p:
+        raise HTTPException(404)
+    s = S()
+    return _img(OG_DIR / f"{slug}.jpg",
+                lambda f: make_og(p["title"], s["categories"].get(p["category"], p["category"]), s["site_name"], f))
+
+
+@app.get("/og-default.jpg")
+def og_default():
+    s = S()
+    return _img(OG_DIR / f"_default_{abs(hash(s['site_name'])) % 10**6}.jpg",
+                lambda f: make_og(s["site_tagline"], "ट्रेंडिंग", s["site_name"], f))
+
+
+@app.get("/logo.png")
+def logo():
+    s = S()
+
+    def mk(f):
+        from PIL import Image, ImageDraw
+        from .images import _font
+        img = Image.new("RGB", (512, 512), (200, 40, 70))
+        d = ImageDraw.Draw(img)
+        letter = s["site_name"].strip()[:1] or "T"
+        fnt = _font(300)
+        b = d.textbbox((0, 0), letter, font=fnt)
+        d.text(((512 - (b[2] - b[0])) / 2 - b[0], (512 - (b[3] - b[1])) / 2 - b[1]), letter, font=fnt, fill="white")
+        img.save(f, "PNG")
+    return _img(OG_DIR / f"_logo_{abs(hash(s['site_name'])) % 10**6}.png", mk)
+
+
+@app.get("/sitemap.xml")
+def sitemap(request: Request):
+    s = S()
+    return Response(blog.sitemap(s, base_url(request, s), store.posts()), media_type="application/xml")
+
+
+@app.get("/news-sitemap.xml")
+def news_sitemap(request: Request):
+    s = S()
+    return Response(blog.news_sitemap(s, base_url(request, s), store.posts()), media_type="application/xml")
+
+
+@app.get("/feed.xml")
+def feed(request: Request):
+    s = S()
+    return Response(blog.rss(s, base_url(request, s), store.posts()), media_type="application/rss+xml")
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots(request: Request):
+    b = base_url(request, S())
+    return f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: {b}/sitemap.xml\nSitemap: {b}/news-sitemap.xml\n"
+
+
+@app.get("/ads.txt", response_class=PlainTextResponse)
+def ads_txt():
+    c = S().get("adsense_client")
+    if not c:
+        raise HTTPException(404)
+    return f"google.com, {c.replace('ca-', '')}, DIRECT, f08c47fec0942fa0\n"
+
+
+@app.get("/{name}.txt", response_class=PlainTextResponse)
+def indexnow_key(name: str):
+    k = S().get("indexnow_key")
+    if k and name == k:
+        return k
+    raise HTTPException(404)
+
+
+def html(content, code=200):
+    return HTMLResponse(content, code, headers={"Cache-Control": "public, max-age=120"})
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/page/{page}/", response_class=HTMLResponse)
+def home(request: Request, page: int = 1):
+    s = S()
+    posts = store.posts()
+    out = blog.render_list(s, base_url(request, s), posts, posts, "/", page, "ताज़ा ट्रेंडिंग लेख", s["site_tagline"])
+    return html(out) if out else not_found(request)
+
+
+@app.get("/category/{cat}/", response_class=HTMLResponse)
+@app.get("/category/{cat}/page/{page}/", response_class=HTMLResponse)
+def category(request: Request, cat: str, page: int = 1):
+    s = S()
+    if cat not in s["categories"]:
+        return not_found(request)
+    posts = store.posts()
+    name = s["categories"][cat]
+    out = blog.render_list(s, base_url(request, s), posts, [p for p in posts if p["category"] == cat],
+                           f"/category/{cat}/", page, name, f"{name} से जुड़ी सभी ट्रेंडिंग खबरें — {s['site_name']}")
+    return html(out) if out else not_found(request)
+
+
+@app.get("/{slug}/", response_class=HTMLResponse)
+def post_or_page(request: Request, slug: str):
+    s = S()
+    posts = store.posts()
+    b = base_url(request, s)
+    p = store.post(slug)
+    if p:
+        return html(blog.render_post(s, b, posts, p))
+    out = blog.render_page(s, b, posts, slug)
+    return html(out) if out else not_found(request)
+
+
+@app.exception_handler(404)
+def not_found(request: Request, exc=None):
+    if request.url.path.startswith(("/api/", "/admin", "/static/")):
+        return JSONResponse({"detail": "not found"}, 404)
+    s = S()
+    return HTMLResponse(blog.render_404(s, base_url(request, s), store.posts()), 404)

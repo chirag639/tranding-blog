@@ -1,0 +1,53 @@
+"""Offline fake writer so the whole pipeline can be tested without an API key (MOCK_LLM=1)."""
+import re
+
+
+def mock_article(prompt: str) -> str:
+    import os, time
+    time.sleep(float(os.getenv("MOCK_DELAY", "0.4")) * 5)
+    topic = re.search(r"Trending search topic: (.+)", prompt).group(1).strip()
+    para = (f"{topic} को लेकर आज लोग काफ़ी सर्च कर रहे हैं। इस लेख में हम आसान भाषा में समझेंगे कि मामला क्या है, "
+            f"यह क्यों ट्रेंड कर रहा है और आगे क्या हो सकता है। यह टेस्ट पैराग्राफ़ सिर्फ़ ऑटोमेशन जाँचने के लिए है। ")
+    sections = "\n\n".join(f"## {h}\n\n{para * 4}\n\n### ज़रूरी बात\n\n{para * 2}"
+                           for h in [f"{topic} क्या है", "पूरा मामला", "यह क्यों ज़रूरी है", "आगे क्या होगा"])
+    table = "| बिंदु | जानकारी |\n|---|---|\n| विषय | " + topic + " |\n| स्थिति | ट्रेंडिंग |"
+    return f"""@@TITLE@@
+{topic}: पूरी जानकारी, क्यों हो रहा है ट्रेंड
+@@SLUG@@
+{topic} latest update explained
+@@META@@
+{topic} आज क्यों ट्रेंड कर रहा है? जानिए पूरा मामला, ज़रूरी तथ्य, बैकग्राउंड और आगे क्या होगा — आसान हिंदी में पूरी जानकारी यहाँ पढ़ें।
+@@KEYWORD@@
+{topic}
+@@TAGS@@
+{topic}, {topic} news, {topic} latest, {topic} kya hai
+@@CATEGORY@@
+news
+@@EXCERPT@@
+{topic} आज गूगल पर ट्रेंड कर रहा है। जानिए पूरा मामला आसान भाषा में।
+@@BODY@@
+{para * 2}
+
+**मुख्य बातें**
+
+- पहली ज़रूरी बात
+- दूसरी ज़रूरी बात
+- तीसरी ज़रूरी बात
+
+{sections}
+
+{table}
+
+## निष्कर्ष के तौर पर
+
+{para}
+@@FAQ@@
+Q: {topic} क्यों ट्रेंड कर रहा है?
+A: क्योंकि आज इससे जुड़ी बड़ी खबर आई है। लोग इसके बारे में जानना चाहते हैं।
+Q: {topic} से जुड़ी आधिकारिक जानकारी कहाँ मिलेगी?
+A: आधिकारिक वेबसाइट और भरोसेमंद न्यूज़ सोर्स पर।
+Q: आगे क्या होगा?
+A: अभी आधिकारिक पुष्टि का इंतज़ार है।
+Q: क्या यह खबर सही है?
+A: हमने कई सोर्स से जाँच कर जानकारी दी है।
+@@END@@"""

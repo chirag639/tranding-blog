@@ -1,0 +1,173 @@
+"""Public blog: renders pages straight from the database (fast in-memory cache)."""
+import json
+import re
+from datetime import datetime, timedelta
+from email.utils import format_datetime
+from functools import lru_cache
+from xml.sax.saxutils import escape
+
+import markdown
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markdown.extensions.toc import slugify_unicode
+
+from .common import TEMPLATES_DIR, now
+from .pages import static_pages
+
+env = Environment(loader=FileSystemLoader(TEMPLATES_DIR), autoescape=select_autoescape(["html"]))
+MONTHS = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"]
+
+
+def fmt_date(iso):
+    d = datetime.fromisoformat(iso)
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}, {d:%I:%M %p}"
+
+
+env.filters["date"] = fmt_date
+env.filters["tojson_ld"] = lambda d: json.dumps(d, ensure_ascii=False).replace("</", "<\\/")
+
+
+@lru_cache(maxsize=512)
+def md_to_html(body: str):
+    md = markdown.Markdown(extensions=["tables", "sane_lists", "toc", "attr_list"],
+                           extension_configs={"toc": {"slugify": slugify_unicode, "toc_depth": "2"}})
+    out = md.convert(body)
+    toc = tuple((t["id"], t["name"]) for t in md.toc_tokens)
+    out = out.replace("<table>", '<div class="table-wrap"><table>').replace("</table>", "</table></div>")
+    return out, toc
+
+
+def ad_unit(s, slot_key):
+    client, slot = s.get("adsense_client"), (s.get("adsense_slots") or {}).get(slot_key)
+    if not (client and slot):
+        return ""
+    return (f'<div class="ad"><ins class="adsbygoogle" style="display:block;text-align:center" '
+            f'data-ad-layout="in-article" data-ad-format="fluid" data-ad-client="{client}" data-ad-slot="{slot}"></ins>'
+            f'<script>(adsbygoogle=window.adsbygoogle||[]).push({{}});</script></div>')
+
+
+def inject_ads(body_html, s):
+    top, mid = ad_unit(s, "in_article_top"), ad_unit(s, "in_article_middle")
+    if top:
+        parts = body_html.split("</p>", 2)
+        if len(parts) == 3:
+            body_html = parts[0] + "</p>" + parts[1] + "</p>" + top + parts[2]
+    if mid:
+        heads = [m.start() for m in re.finditer(r"<h2", body_html)]
+        if len(heads) >= 3:
+            i = heads[len(heads) // 2]
+            body_html = body_html[:i] + mid + body_html[i:]
+    return body_html
+
+
+def related(post, posts, n=6):
+    tags = {t.lower() for t in post.get("tags", [])}
+    scored = []
+    for p in posts[:400]:
+        if p["slug"] == post["slug"]:
+            continue
+        sc = len(tags & {t.lower() for t in p.get("tags", [])}) * 3 + (2 if p["category"] == post["category"] else 0)
+        scored.append((sc, p["date"], p))
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return [p for _, _, p in scored[:n]]
+
+
+def ctx(s, base, posts):
+    return {"cfg": s, "base": base, "year": now().year, "nav": s["categories"], "ga_id": s.get("ga_id"),
+            "gsc": s.get("google_site_verification"), "bing": s.get("bing_site_verification"), "latest": posts[:6]}
+
+
+def render_post(s, base, posts, p):
+    cat_name = s["categories"].get(p["category"], p["category"])
+    body_html, toc = md_to_html(p["body"])
+    body_html = inject_ads(body_html, s)
+    url, image = f"{base}/{p['slug']}/", f"{base}/og/{p['slug']}.jpg"
+    publisher = {"@type": "Organization", "name": s["site_name"], "url": base + "/",
+                 "logo": {"@type": "ImageObject", "url": f"{base}/logo.png", "width": 512, "height": 512}}
+    ld = [{"@context": "https://schema.org", "@type": "NewsArticle", "headline": p["title"][:110],
+           "description": p["description"], "image": [image], "datePublished": p["date"],
+           "dateModified": p.get("updated", p["date"]), "inLanguage": s["language"], "mainEntityOfPage": url,
+           "keywords": ", ".join(p.get("tags", [])), "articleSection": cat_name,
+           "author": {"@type": "Organization", "name": s["author"]["name"], "url": f"{base}/about/"},
+           "publisher": publisher},
+          {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+              {"@type": "ListItem", "position": 1, "name": "होम", "item": base + "/"},
+              {"@type": "ListItem", "position": 2, "name": cat_name, "item": f"{base}/category/{p['category']}/"},
+              {"@type": "ListItem", "position": 3, "name": p["title"], "item": url}]}]
+    if p.get("faq"):
+        ld.append({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}}
+            for f in p["faq"]]})
+    return env.get_template("post.html").render(
+        **ctx(s, base, posts), post=p, body_html=body_html, toc=list(toc), cat_name=cat_name, url=url, image=image,
+        ld=ld, title=p["title"], description=p["description"], og_type="article",
+        ad_bottom=ad_unit(s, "in_article_bottom"), related=related(p, posts),
+        read_min=max(2, round(p.get("word_count", 900) / 200)))
+
+
+def render_list(s, base, posts, items, path, page, heading, desc):
+    per = s["posts_per_page"]
+    pages = max(1, -(-len(items) // per))
+    if page > pages:
+        return None
+    chunk = items[(page - 1) * per: page * per]
+    page_path = path if page == 1 else f"{path}page/{page}/"
+    is_home = path == "/" and page == 1
+    return env.get_template("list.html").render(
+        **ctx(s, base, posts), posts=chunk, heading=heading, title=s["site_name"] if is_home else heading,
+        description=desc, url=base + page_path, page=page, pages=pages, path=path, og_type="website",
+        is_home=is_home, image=f"{base}/og-default.jpg",
+        ld=[{"@context": "https://schema.org", "@type": "WebSite", "name": s["site_name"], "url": base + "/",
+             "inLanguage": s["language"]}] if path == "/" else [])
+
+
+def render_page(s, base, posts, slug):
+    pages = static_pages(s | {"site_url": base})
+    if slug not in pages:
+        return None
+    title, body = pages[slug]
+    return env.get_template("page.html").render(
+        **ctx(s, base, posts), title=title, description=f"{title} — {s['site_name']}",
+        body_html=markdown.markdown(body), url=f"{base}/{slug}/", og_type="website",
+        image=f"{base}/og-default.jpg", ld=[])
+
+
+def render_404(s, base, posts):
+    return env.get_template("page.html").render(
+        **ctx(s, base, posts), title="पेज नहीं मिला", description="पेज नहीं मिला", noindex=True,
+        body_html=f'<p>यह पेज मौजूद नहीं है। <a href="{base}/">होम पेज पर जाएँ</a>.</p>',
+        url=base + "/404", og_type="website", image=f"{base}/og-default.jpg", ld=[])
+
+
+def sitemap(s, base, posts):
+    urls = [(base + "/", posts[0]["updated"] if posts else None)]
+    urls += [(f"{base}/{p['slug']}/", p.get("updated", p["date"])) for p in posts]
+    urls += [(f"{base}/category/{k}/", None) for k in s["categories"]]
+    urls += [(f"{base}/{k}/", None) for k in static_pages(s)]
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    out += [f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{lm}</lastmod>" if lm else "") + "</url>" for u, lm in urls]
+    return "\n".join(out + ["</urlset>"])
+
+
+def news_sitemap(s, base, posts):
+    cutoff = (now() - timedelta(hours=48)).isoformat()
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+           'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">']
+    for p in [p for p in posts if p["date"] >= cutoff][:1000]:
+        out.append(f"<url><loc>{escape(base)}/{p['slug']}/</loc><news:news><news:publication>"
+                   f"<news:name>{escape(s['site_name'])}</news:name><news:language>{s['language']}</news:language>"
+                   f"</news:publication><news:publication_date>{p['date']}</news:publication_date>"
+                   f"<news:title>{escape(p['title'])}</news:title></news:news></url>")
+    return "\n".join(out + ["</urlset>"])
+
+
+def rss(s, base, posts):
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>',
+           f"<title>{escape(s['site_name'])}</title><link>{base}/</link>",
+           f"<description>{escape(s['site_tagline'])}</description><language>{s['language']}</language>",
+           f'<atom:link href="{base}/feed.xml" rel="self" type="application/rss+xml"/>']
+    for p in posts[:50]:
+        out.append(f"<item><title>{escape(p['title'])}</title><link>{base}/{p['slug']}/</link>"
+                   f"<guid>{base}/{p['slug']}/</guid><pubDate>{format_datetime(datetime.fromisoformat(p['date']))}</pubDate>"
+                   f"<description>{escape(p.get('excerpt') or p['description'])}</description></item>")
+    return "\n".join(out + ["</channel></rss>"])

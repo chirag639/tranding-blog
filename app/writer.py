@@ -1,0 +1,133 @@
+"""Turns research into an SEO article, then checks quality before it can be published."""
+import re
+
+from . import llm
+from .common import ascii_slug, log, word_count
+
+LANG_NAME = {"hi": "Hindi (Devanagari script, simple everyday Hindi; English words for brand/tech names are fine)",
+             "en": "English (Indian audience)"}
+
+SYSTEM = """You are the senior editor of a fast, trustworthy news-explainer blog.
+You write original, people-first articles that fully answer what a searcher wants to know about a trending topic.
+Hard rules:
+- Use ONLY facts present in the research notes. Never invent numbers, quotes, dates, scores, prices or names.
+  If something is unconfirmed, say so plainly ("अभी आधिकारिक पुष्टि नहीं हुई है").
+- Do not copy sentences from the sources. Rewrite everything in your own words and add explanation/context.
+- No clickbait, no fake urgency, no medical/financial advice, no hate, no gossip about private people.
+- Never mention that you are an AI or refer to "research notes" / "sources provided" in the article.
+- Follow the output format exactly."""
+
+FORMAT = """Output format (keep the @@ markers exactly, nothing before the first marker):
+@@TITLE@@
+<SEO title, max 65 characters, focus keyword near the start, no clickbait>
+@@SLUG@@
+<english-ascii-url-slug, 3-7 words, lowercase, hyphens>
+@@META@@
+<meta description, 140-155 characters, includes focus keyword, tells the reader what they get>
+@@KEYWORD@@
+<the main search phrase people are typing for this topic>
+@@TAGS@@
+<5-8 related search phrases, comma separated>
+@@CATEGORY@@
+<exactly one of: {categories}>
+@@EXCERPT@@
+<2 sentence summary>
+@@BODY@@
+<article in Markdown — see structure>
+@@FAQ@@
+Q: <question people actually search>
+A: <2-3 sentence direct answer>
+(4 to 6 Q/A pairs)
+@@END@@"""
+
+STRUCTURE = """Article structure (Markdown, {min_words}+ words, no H1 — the title is the H1):
+1. Opening paragraph (2-3 lines) that directly answers "what happened / why is this trending" — include the focus keyword naturally.
+2. A short "मुख्य बातें" / "Key highlights" bullet list (4-6 bullets with concrete facts).
+3. 4-6 sections with ## headings that cover: full details of what happened, background/context (who/what is this),
+   why it matters to readers in India, reactions or numbers (only if in notes), what happens next / important dates.
+   Use ### sub-headings where helpful. Use a Markdown table if there is comparable data (schedule, stats, prices, list).
+4. A short closing section with a useful takeaway (not "In conclusion").
+Write like a helpful human journalist: short paragraphs (2-4 lines), simple words, active voice.
+Do not include the FAQ inside BODY — it goes in the FAQ block."""
+
+
+def build_prompt(r: dict, cfg: dict, today: str, feedback: str = "") -> str:
+    lines = [f"Today's date: {today}", f"Trending search topic: {r['topic']}"]
+    if r.get("traffic"):
+        lines.append(f"Approx. searches in last 24h ({cfg['geo']}): {r['traffic']:,}+")
+    lines.append("\n=== Latest news coverage (headline | source | snippet) ===")
+    for n in r["news"]:
+        lines.append(f"- {n['title']} | {n.get('source', '')} | {n.get('snippet', '')[:300]}")
+    for t in r["full_texts"]:
+        lines.append(f"\n=== Full article: {t['title']} ({t['source']}) ===\n{t['text']}")
+    if r.get("background"):
+        lines.append(f"\n=== Background (encyclopedia) ===\n{r['background']}")
+    lines.append(f"\nWrite the article in {LANG_NAME.get(cfg['language'], cfg['language'])}.")
+    lines.append(STRUCTURE.format(min_words=cfg["min_words"]))
+    lines.append(FORMAT.format(categories=", ".join(cfg["categories"].keys())))
+    if feedback:
+        lines.append(f"\nYour previous draft was rejected for: {feedback}. Fix these problems.")
+    return "\n".join(lines)
+
+
+def parse(text: str) -> dict:
+    parts = dict(re.findall(r"@@([A-Z]+)@@\s*(.*?)(?=\s*@@[A-Z]+@@|\Z)", text, flags=re.S))
+    faq = []
+    for q, a in re.findall(r"Q:\s*(.+?)\s*\nA:\s*(.+?)(?=\nQ:|\Z)", parts.get("FAQ", ""), flags=re.S):
+        faq.append({"q": q.strip(), "a": re.sub(r"\s+", " ", a).strip()})
+    body = parts.get("BODY", "").strip()
+    body = re.sub(r"^#\s+.*\n", "", body)  # drop a stray H1
+    return {
+        "title": parts.get("TITLE", "").strip().strip('"')[:110],
+        "slug": ascii_slug(parts.get("SLUG", "")),
+        "description": re.sub(r"\s+", " ", parts.get("META", "")).strip()[:170],
+        "keyword": parts.get("KEYWORD", "").strip(),
+        "tags": [t.strip() for t in parts.get("TAGS", "").split(",") if t.strip()][:8],
+        "category": parts.get("CATEGORY", "").strip().lower(),
+        "excerpt": re.sub(r"\s+", " ", parts.get("EXCERPT", "")).strip(),
+        "body": body,
+        "faq": faq,
+    }
+
+
+BANNED = ["as an ai", "language model", "i cannot", "research notes", "sources provided", "मैं एक ai",
+          "lorem ipsum", "[insert", "{{"]
+
+
+def quality_problems(a: dict, cfg: dict) -> list[str]:
+    p = []
+    wc = word_count(a["body"])
+    if wc < cfg["min_words"]:
+        p.append(f"too short ({wc} words, need {cfg['min_words']}+)")
+    if len(re.findall(r"^##\s", a["body"], flags=re.M)) < 3:
+        p.append("needs at least 3 ## sections")
+    if len(a["faq"]) < 3:
+        p.append("FAQ needs 4-6 Q/A pairs")
+    if not a["title"] or len(a["title"]) > 110:
+        p.append("missing/too long title")
+    if len(a["description"]) < 70:
+        p.append("meta description too short")
+    low = (a["body"] + a["title"]).lower()
+    for b in BANNED:
+        if b in low:
+            p.append(f"contains forbidden phrase '{b}'")
+    return p
+
+
+def write_article(r: dict, cfg: dict, today: str) -> dict | None:
+    feedback = ""
+    for attempt in range(2):
+        text, provider = llm.complete(SYSTEM, build_prompt(r, cfg, today, feedback))
+        a = parse(text)
+        if a["category"] not in cfg["categories"]:
+            a["category"] = "news"
+        if not a["slug"]:
+            a["slug"] = ascii_slug(r["topic"]) or f"trend-{abs(hash(r['topic'])) % 10**6}"
+        problems = quality_problems(a, cfg)
+        if not problems:
+            a["provider"] = provider
+            a["word_count"] = word_count(a["body"])
+            return a
+        feedback = "; ".join(problems)
+        log(f"  draft {attempt + 1} rejected: {feedback}")
+    return None

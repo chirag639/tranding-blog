@@ -1,0 +1,186 @@
+"""Trend discovery + research.
+
+Sources (all free, no API key):
+  * Google Trends "Trending now" RSS feed      -> what people are searching right now
+  * Google News RSS (top stories + search)     -> latest coverage for each topic
+  * The news articles linked from Trends       -> full text for fact-gathering
+  * Wikipedia summary                          -> background context
+"""
+import html
+import re
+import urllib.parse
+import xml.etree.ElementTree as ET
+
+import requests
+
+from .common import log
+
+UA = {"User-Agent": "Mozilla/5.0 (compatible; TrendingBlogAgent/1.0; +https://github.com)"}
+HT = "{https://trends.google.com/trending/rss}"
+TIMEOUT = 20
+
+# Scripts we cannot write well for a Hindi/English blog (Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati, Gurmukhi, Odia, Arabic, CJK ...)
+OTHER_SCRIPTS = re.compile(r"[ঀ-෿؀-ۿ぀-鿿가-힯]")
+
+
+def _get(url, **kw):
+    r = requests.get(url, headers=UA, timeout=TIMEOUT, **kw)
+    r.raise_for_status()
+    return r
+
+
+def _traffic(value: str) -> int:
+    v = (value or "").replace(",", "").replace("+", "").strip().upper()
+    mult = 1
+    if v.endswith("K"):
+        mult, v = 1_000, v[:-1]
+    elif v.endswith("M"):
+        mult, v = 1_000_000, v[:-1]
+    elif v.endswith("L"):
+        mult, v = 100_000, v[:-1]
+    try:
+        return int(float(v) * mult)
+    except ValueError:
+        return 0
+
+
+def google_trends(geo: str) -> list[dict]:
+    """Return trending searches with their news items, highest traffic first."""
+    out = []
+    log(f"🔭 Google Trends ({geo}) स्कैन कर रहा है")
+    for url in (f"https://trends.google.com/trending/rss?geo={geo}",
+                f"https://trends.google.com/trends/trendingsearches/daily/rss?geo={geo}"):
+        try:
+            root = ET.fromstring(_get(url).content)
+        except Exception as e:
+            log(f"Trends feed failed ({url}): {e}")
+            continue
+        for item in root.iter("item"):
+            news = []
+            for n in item.findall(f"{HT}news_item"):
+                news.append({
+                    "title": html.unescape(n.findtext(f"{HT}news_item_title", "") or ""),
+                    "snippet": html.unescape(n.findtext(f"{HT}news_item_snippet", "") or ""),
+                    "url": n.findtext(f"{HT}news_item_url", "") or "",
+                    "source": n.findtext(f"{HT}news_item_source", "") or "",
+                })
+            out.append({
+                "topic": (item.findtext("title") or "").strip(),
+                "traffic": _traffic(item.findtext(f"{HT}approx_traffic", "")),
+                "news": news,
+                "source": "google_trends",
+            })
+        if out:
+            break
+    out.sort(key=lambda t: t["traffic"], reverse=True)
+    return out
+
+
+def google_news_rss(query: str | None, lang: str, geo: str, limit: int = 8) -> list[dict]:
+    hl = f"{lang}-{geo}" if lang != "en" else f"en-{geo}"
+    ceid = f"{geo}:{lang}"
+    if query:
+        url = (f"https://news.google.com/rss/search?q={urllib.parse.quote(query + ' when:2d')}"
+               f"&hl={hl}&gl={geo}&ceid={ceid}")
+    else:
+        url = f"https://news.google.com/rss?hl={hl}&gl={geo}&ceid={ceid}"
+    log(f"📰 Google News पर सर्च: {query}" if query else "📰 Google News टॉप स्टोरीज़ देख रहा है")
+    try:
+        root = ET.fromstring(_get(url).content)
+    except Exception as e:
+        log(f"Google News RSS failed: {e}")
+        return []
+    items = []
+    for item in list(root.iter("item"))[:limit]:
+        desc = re.sub(r"<[^>]+>", " ", html.unescape(item.findtext("description", "") or ""))
+        src = item.find("source")
+        items.append({
+            "title": html.unescape(item.findtext("title", "") or ""),
+            "snippet": re.sub(r"\s+", " ", desc).strip(),
+            "url": item.findtext("link", "") or "",
+            "source": src.text if src is not None else "",
+            "date": item.findtext("pubDate", "") or "",
+        })
+    return items
+
+
+def article_text(url: str, max_chars: int = 3000) -> str:
+    from urllib.parse import urlparse
+    log(f"🌐 आर्टिकल पढ़ रहा है: {urlparse(url).netloc}")
+    try:
+        import trafilatura
+        raw = _get(url).text
+        text = trafilatura.extract(raw, include_comments=False, include_tables=True) or ""
+        return re.sub(r"\n{3,}", "\n\n", text)[:max_chars]
+    except Exception as e:
+        log(f"  article fetch failed: {url[:80]} ({e.__class__.__name__})")
+        return ""
+
+
+def wikipedia_summary(topic: str, lang: str) -> str:
+    log(f"📚 Wikipedia पर बैकग्राउंड: {topic}")
+    for wl in ([lang, "en"] if lang != "en" else ["en"]):
+        try:
+            s = _get(f"https://{wl}.wikipedia.org/w/api.php",
+                     params={"action": "opensearch", "search": topic, "limit": 1, "format": "json"}).json()
+            if not s[1]:
+                continue
+            title = s[1][0]
+            d = _get(f"https://{wl}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title)}").json()
+            if d.get("extract"):
+                return f"{d.get('title')}: {d['extract']}"[:1500]
+        except Exception:
+            continue
+    return ""
+
+
+def discover_topics(cfg) -> list[dict]:
+    topics = google_trends(cfg["geo"])
+    log(f"Google Trends: {len(topics)} topics")
+    if len(topics) < 5:  # fallback / top-up: Google News top stories
+        for n in google_news_rss(None, cfg["language"], cfg["geo"], limit=15):
+            headline = re.sub(r"\s+-\s+[^-]+$", "", n["title"])
+            topics.append({"topic": headline, "traffic": 0, "news": [n], "source": "google_news"})
+        log(f"After Google News top-up: {len(topics)} topics")
+    return topics
+
+
+def research(topic: dict, cfg) -> dict:
+    """Collect facts for one topic. Returns a dict the writer turns into an article."""
+    name = topic["topic"]
+    log(f"Researching: {name}")
+    news = list(topic.get("news", []))
+    seen = {n["url"] for n in news}
+    for n in google_news_rss(name, cfg["language"], cfg["geo"]) + (
+            google_news_rss(name, "en", cfg["geo"], limit=5) if cfg["language"] != "en" else []):
+        if n["url"] not in seen:
+            news.append(n)
+            seen.add(n["url"])
+
+    full_texts = []
+    for n in topic.get("news", [])[:3]:  # direct publisher URLs from Trends
+        if n.get("url"):
+            t = article_text(n["url"])
+            if len(t) > 400:
+                full_texts.append({"source": n.get("source", ""), "title": n["title"], "url": n["url"], "text": t})
+
+    return {
+        "topic": name,
+        "traffic": topic.get("traffic", 0),
+        "news": news[:12],
+        "full_texts": full_texts,
+        "background": wikipedia_summary(name, cfg["language"]),
+    }
+
+
+def research_is_enough(r: dict) -> bool:
+    """Never write from thin air: require real coverage to work from."""
+    chars = sum(len(t["text"]) for t in r["full_texts"]) + sum(len(n["title"]) + len(n["snippet"]) for n in r["news"])
+    return len(r["news"]) >= 2 and chars >= 600
+
+
+def is_writable_topic(topic: str, cfg) -> bool:
+    t = topic.lower()
+    if len(t) < 3 or OTHER_SCRIPTS.search(topic):
+        return False
+    return not any(b.lower() in t for b in cfg.get("blocked_keywords", []))

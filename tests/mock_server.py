@@ -1,0 +1,50 @@
+"""Offline end-to-end test: fakes Google Trends/News/article responses, uses MOCK_LLM."""
+import os, sys, types
+os.environ["MOCK_LLM"] = "1"
+os.environ.setdefault("DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data-test"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import requests
+
+TRENDS = """<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:ht="https://trends.google.com/trending/rss" version="2.0"><channel>
+<item><title>gta 6 release date</title><ht:approx_traffic>20000+</ht:approx_traffic>
+ <ht:news_item><ht:news_item_title>GTA 6 release date confirmed</ht:news_item_title><ht:news_item_snippet>Rockstar confirms the launch window.</ht:news_item_snippet><ht:news_item_url>https://news.example/gta6</ht:news_item_url><ht:news_item_source>Example Times</ht:news_item_source></ht:news_item>
+</item>
+<item><title>washington sundar</title><ht:approx_traffic>1,000,000+</ht:approx_traffic>
+ <ht:news_item><ht:news_item_title>Washington Sundar shines with five wickets</ht:news_item_title><ht:news_item_snippet>Spinner takes 5.</ht:news_item_snippet><ht:news_item_url>https://news.example/sundar</ht:news_item_url><ht:news_item_source>Cricket Daily</ht:news_item_source></ht:news_item>
+</item>
+<item><title>actor dies at 80</title><ht:approx_traffic>500000+</ht:approx_traffic></item>
+<item><title>ரஜினி</title><ht:approx_traffic>50000+</ht:approx_traffic></item>
+<item><title>मानसून</title><ht:approx_traffic>50000+</ht:approx_traffic>
+ <ht:news_item><ht:news_item_title>मानसून अपडेट: कई राज्यों में बारिश</ht:news_item_title><ht:news_item_snippet>IMD ने अलर्ट जारी किया।</ht:news_item_snippet><ht:news_item_url>https://news.example/monsoon</ht:news_item_url><ht:news_item_source>हिंदी न्यूज़</ht:news_item_source></ht:news_item>
+</item>
+</channel></rss>"""
+NEWS = """<?xml version="1.0"?><rss><channel>
+<item><title>Big update on the topic - Source A</title><link>https://a.example/1</link><description>&lt;a&gt;Detailed snippet about the story with facts and numbers.&lt;/a&gt;</description><source url="x">Source A</source><pubDate>Sat, 12 Dec 2026 08:00:00 GMT</pubDate></item>
+<item><title>Second coverage of the topic - Source B</title><link>https://b.example/2</link><description>More details and reactions from officials.</description><source url="x">Source B</source></item>
+<item><title>Third angle on it - Source C</title><link>https://c.example/3</link><description>Context and background.</description><source url="x">Source C</source></item>
+</channel></rss>"""
+ARTICLE = "<html><body><article><h1>Story</h1>" + "".join(f"<p>Paragraph {i}: officials said detail number {i} about the event, with figure {i*7} and context line {i*3}.</p>" for i in range(40)) + "</article></body></html>"
+
+class R:
+    def __init__(s, text, status=200): s.text=text; s.content=text.encode(); s.status_code=status
+    def raise_for_status(s):
+        if s.status_code>=400: raise requests.HTTPError(s.status_code)
+    def json(s):
+        import json; return json.loads(s.text)
+
+import time
+def fake_get(url, **kw):
+    time.sleep(float(os.getenv('MOCK_DELAY', '0.4')))
+    if "trends.google.com" in url: return R(TRENDS)
+    if "news.google.com" in url: return R(NEWS)
+    if "wikipedia.org" in url:
+        if "opensearch" in str(kw.get("params", {}).get("action","")): return R('["q",["Topic"],[],[]]')
+        return R('{"title":"Topic","extract":"Background summary from encyclopedia."}')
+    return R(ARTICLE)
+requests.get = fake_get
+
+
+import uvicorn
+if __name__ == "__main__":
+    uvicorn.run("app.main:app", host="127.0.0.1", port=int(os.getenv("PORT", "8000")))

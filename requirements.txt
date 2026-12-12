@@ -1,0 +1,10 @@
+fastapi>=0.110
+uvicorn>=0.29
+jinja2>=3.1
+markdown>=3.5
+requests>=2.31
+trafilatura>=1.8
+pillow>=10.0
+pymongo>=4.6
+itsdangerous>=2.1
+python-multipart>=0.0.9

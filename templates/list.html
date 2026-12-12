@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+{% if is_home %}<section class="hello"><h1>{{ cfg.site_name }}</h1><p>{{ cfg.site_tagline }}</p></section>
+{% else %}<h1 class="list-h">{{ heading }}{% if page > 1 %} — पेज {{ page }}{% endif %}</h1>{% endif %}
+
+{% if not posts %}<p class="empty">अभी यहाँ कोई लेख नहीं है। जल्द ही नए लेख आएँगे।</p>{% endif %}
+
+<div class="grid">
+{% for p in posts %}
+  <a class="card{% if loop.first and is_home %} big{% endif %}" href="{{ base }}/{{ p.slug }}/">
+    <img src="{{ base }}/og/{{ p.slug }}.jpg" alt="{{ p.title }}" width="1200" height="630" loading="{% if loop.index > 2 %}lazy{% else %}eager{% endif %}">
+    <div class="card-b">
+      <span class="pill">{{ nav[p.category] or p.category }}</span>
+      <h2>{{ p.title }}</h2>
+      <p>{{ p.excerpt or p.description }}</p>
+      <time datetime="{{ p.date }}">{{ p.date|date }}</time>
+    </div>
+  </a>
+{% endfor %}
+</div>
+
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<a href="{{ base }}{{ path if page == 2 else path ~ 'page/' ~ (page - 1) ~ '/' }}">← पिछला</a>{% endif %}
+  <span>पेज {{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a href="{{ base }}{{ path }}page/{{ page + 1 }}/">अगला →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

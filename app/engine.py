@@ -1,0 +1,339 @@
+"""The agent team + 24x7 scheduler + live state for the dashboard."""
+import os
+import threading
+import time
+import uuid
+from collections import deque
+from datetime import datetime, timedelta
+
+from . import research, settings as settings_mod, writer
+from .common import add_log_hook, log, norm_topic, now
+
+AGENTS = [
+    {"key": "scout", "name": "ट्रेंड स्काउट", "icon": "🔭", "job": "Google Trends पर ट्रेंडिंग टॉपिक खोजता है"},
+    {"key": "researcher", "name": "रिसर्चर", "icon": "🔎", "job": "न्यूज़, आर्टिकल, Wikipedia पढ़ता है"},
+    {"key": "writer", "name": "राइटर", "icon": "✍️", "job": "AI से SEO ब्लॉग लिखता है"},
+    {"key": "editor", "name": "एडिटर", "icon": "🧐", "job": "क्वालिटी चेक करता है"},
+    {"key": "publisher", "name": "पब्लिशर", "icon": "🚀", "job": "वेबसाइट पर पोस्ट डालता है"},
+    {"key": "indexer", "name": "SEO पिंगर", "icon": "📣", "job": "सर्च इंजन को नए पेज बताता है"},
+]
+STRONG_BLOCK = ["death", "dies", "died", "killed", "murder", "rape", "suicide", "मौत", "निधन", "हत्या", "आत्महत्या"]
+INSTANCE = uuid.uuid4().hex[:8]
+
+
+class Engine:
+    def __init__(self, store):
+        self.store = store
+        self.events = deque(maxlen=400)
+        self.eid = 0
+        self.elock = threading.Lock()
+        self.run_lock = threading.Lock()
+        self.stop_flag = threading.Event()
+        self.current_agent = "scout"
+        self.state = self._idle_state()
+        for e in reversed(store.recent("events", 150)):  # history after restart
+            self.eid += 1
+            e["id"] = self.eid
+            self.events.append(e)
+        add_log_hook(self._on_log)
+
+    # ------------------------------------------------------------------ live state / events
+    def _idle_state(self):
+        return {"running": False, "run_id": None, "topic": None, "started_at": None,
+                "agents": {a["key"]: {"status": "idle", "msg": a["job"]} for a in AGENTS}}
+
+    def emit(self, agent, msg, kind="info", data=None, persist=True):
+        with self.elock:
+            self.eid += 1
+            e = {"id": self.eid, "at": now().isoformat(), "agent": agent, "kind": kind, "msg": msg}
+            if data:
+                e["data"] = data
+            self.events.append(e)
+        if persist:
+            try:
+                self.store.add("events", {k: v for k, v in e.items() if k != "id"})
+            except Exception:
+                pass
+        if agent in self.state["agents"] and kind != "flow":
+            self.state["agents"][agent]["msg"] = msg
+
+    def _on_log(self, msg):
+        # research/llm/writer modules call log(); show those lines under the agent that is working now
+        if self.state["running"]:
+            kind = "warn" if any(w in msg for w in ("failed", "rejected", "error")) else "info"
+            self.emit(self.current_agent, msg, kind)
+
+    def work(self, agent, msg):
+        for a, st in self.state["agents"].items():
+            if st["status"] == "working" and a != agent:
+                st["status"] = "done"
+        self.current_agent = agent
+        self.state["agents"][agent]["status"] = "working"
+        self.emit(agent, msg, "start")
+
+    def flow(self, src, dst, label):
+        self.emit(src, label, "flow", {"from": src, "to": dst})
+
+    def events_after(self, after_id):
+        with self.elock:
+            return [e for e in self.events if e["id"] > after_id]
+
+    # ------------------------------------------------------------------ scheduling
+    def meta(self):
+        return self.store.get("meta", {}) or {}
+
+    def set_meta(self, **kw):
+        m = self.meta()
+        m.update(kw)
+        self.store.put("meta", m)
+
+    def posts_today(self):
+        day = now().date().isoformat()
+        return sum(1 for p in self.store.posts() if p["date"].startswith(day))
+
+    def next_run_at(self, s=None):
+        s = s or settings_mod.load(self.store)
+        last = self.meta().get("last_run_at")
+        if not last:
+            return now()
+        return datetime.fromisoformat(last) + timedelta(minutes=s["interval_minutes"])
+
+    def in_active_hours(self, s, t=None):
+        h = (t or now()).hour
+        a, b = s["active_from"], s["active_to"]
+        return a <= h < b if a < b else (h >= a or h < b)
+
+    def why_not_due(self, s):
+        if not s["enabled"]:
+            return "एजेंट बंद (OFF) है"
+        if self.state["running"]:
+            return "अभी काम चल रहा है"
+        if not self.in_active_hours(s):
+            return f"एक्टिव टाइम {s['active_from']}:00–{s['active_to']}:00 के बाहर"
+        if self.posts_today() >= s["max_posts_per_day"]:
+            return "आज की पोस्ट लिमिट पूरी"
+        if now() < self.next_run_at(s):
+            return None
+        return "due"
+
+    def tick(self):
+        s = settings_mod.load(self.store)
+        if self.why_not_due(s) == "due":
+            self.start(manual=False)
+
+    def scheduler_loop(self):
+        log(f"Scheduler started (instance {INSTANCE})")
+        while True:
+            try:
+                self.tick()
+            except Exception as e:
+                log(f"scheduler error: {e}")
+            time.sleep(20)
+
+    def start(self, manual=False, posts=None):
+        if self.state["running"] or not self.run_lock.acquire(blocking=False):
+            return False
+        threading.Thread(target=self._run_guarded, args=(manual, posts), daemon=True).start()
+        return True
+
+    def stop(self):
+        self.stop_flag.set()
+
+    def _run_guarded(self, manual, posts):
+        try:
+            if not self.store.try_lock(INSTANCE, 1800):
+                log("another instance is running the agent — skipping")
+                return
+            try:
+                self.run(manual, posts)
+            finally:
+                self.store.unlock(INSTANCE)
+        except Exception as e:
+            self.emit("publisher", f"❌ रन फेल: {e}", "err")
+        finally:
+            self.state["running"] = False
+            self.run_lock.release()
+
+    # ------------------------------------------------------------------ the pipeline
+    def run(self, manual=False, posts=None):
+        s = settings_mod.load(self.store)
+        os.environ["LLM_ORDER"] = s["llm_order"]
+        ts = now()
+        self.stop_flag.clear()
+        self.state = self._idle_state()
+        self.state.update(running=True, run_id=uuid.uuid4().hex[:6], started_at=ts.isoformat())
+        self.set_meta(last_run_at=ts.isoformat())
+        want = int(posts or s["posts_per_run"])
+        if not manual:
+            want = min(want, s["max_posts_per_day"] - self.posts_today())
+        self.emit("scout", f"▶️ नया रन शुरू ({'मैनुअल' if manual else 'ऑटो'}) — {want} पोस्ट का टारगेट", "ok")
+
+        self.work("scout", "ट्रेंडिंग टॉपिक खोज रहा है…")
+        candidates = self._candidates(s)
+        self.flow("scout", "researcher", f"{len(candidates)} टॉपिक मिले")
+
+        covered = self.store.since("covered", "at", (ts - timedelta(days=s["skip_topic_if_covered_within_days"])).isoformat())
+        written, tried = [], 0
+        for t in candidates:
+            if len(written) >= want or tried >= want + 6 or self.stop_flag.is_set():
+                break
+            name = t["topic"]
+            reason = self._skip_reason(t, s, covered, ts)
+            if reason:
+                self._topic(t, "skipped", reason)
+                continue
+            tried += 1
+            self.state["topic"] = name
+            if t.get("source") == "queue":
+                self._pop_queue(name)
+
+            self.work("researcher", f"रिसर्च: {name}")
+            r = research.research(t, s)
+            if not research.research_is_enough(r):
+                self._topic(t, "skipped", "भरोसेमंद न्यूज़ कवरेज कम है")
+                self._cover(name, ts, "thin")
+                continue
+            self.flow("researcher", "writer", f"{len(r['news'])} सोर्स + {len(r['full_texts'])} पूरे आर्टिकल")
+
+            self.work("writer", f"लिख रहा है: {name}")
+            try:
+                a = writer.write_article(r, s, ts.strftime("%d %B %Y, %A"))
+            except Exception as e:
+                self.emit("writer", f"❌ AI से लिखवाना फेल: {str(e)[:220]}", "err")
+                self._topic(t, "failed", "AI error / quota")
+                break
+            self.work("editor", "क्वालिटी चेक कर रहा है…")
+            if not a:
+                self.emit("editor", "❌ ड्राफ़्ट क्वालिटी में फेल — पोस्ट नहीं होगी", "warn")
+                self._topic(t, "rejected", "क्वालिटी चेक फेल")
+                self._cover(name, ts, "rejected")
+                continue
+            self.emit("editor", f"✅ पास: {a['word_count']} शब्द, {len(a['faq'])} FAQ, AI: {a['provider']}", "ok")
+            self.flow("editor", "publisher", f"{a['word_count']} शब्द का लेख")
+
+            self.work("publisher", "वेबसाइट पर पब्लिश कर रहा है…")
+            a["slug"] = self._unique_slug(a["slug"])
+            a.update({"topic": name, "date": ts.isoformat(), "updated": ts.isoformat(), "traffic": r["traffic"],
+                      "sources": [{"title": n["title"], "url": n["url"], "source": n.get("source", "")}
+                                  for n in r["news"][:6] if n.get("url")]})
+            self.store.save_post(a)
+            self._cover(name, ts, "published", a["slug"])
+            self._topic(t, "published", a["slug"])
+            written.append(a["slug"])
+            self.emit("publisher", f"✅ लाइव: {a['title']}", "ok", {"slug": a["slug"]})
+
+        if written:
+            self.flow("publisher", "indexer", f"{len(written)} नए पेज")
+            self.work("indexer", "सर्च इंजन को बता रहा है…")
+            self._indexnow(s, written)
+        elif not self.stop_flag.is_set():
+            self.emit("scout", "इस रन में कोई नई पोस्ट नहीं बनी", "warn")
+
+        for st in self.state["agents"].values():
+            if st["status"] == "working":
+                st["status"] = "done"
+        dur = int((now() - ts).total_seconds())
+        stopped = self.stop_flag.is_set()
+        self.store.add("runs", {"at": ts.isoformat(), "published": written, "candidates": len(candidates),
+                                "seconds": dur, "manual": manual, "stopped": stopped})
+        self.emit("indexer" if written else "scout",
+                  f"⏹️ रन रोका गया" if stopped else f"🏁 रन पूरा — {len(written)} पोस्ट, {dur} सेकंड", "ok")
+        self.state["topic"] = None
+
+    # ------------------------------------------------------------------ helpers
+    def _candidates(self, s):
+        queue = [{"topic": q, "traffic": 0, "news": [], "source": "queue"} for q in s.get("topic_queue", [])]
+        if s["topic_source"] == "queue_only":
+            self.emit("scout", f"📝 सिर्फ़ आपकी लिस्ट से: {len(queue)} टॉपिक")
+            return queue
+        trends = research.discover_topics(s)
+        top = ", ".join(f"{t['topic']} ({t['traffic']:,}+)" if t["traffic"] else t["topic"] for t in trends[:8])
+        self.emit("scout", f"📈 टॉप ट्रेंड्स: {top}", "info", {"topics": [
+            {"topic": t["topic"], "traffic": t["traffic"]} for t in trends[:25]]})
+        return queue + trends if s["topic_source"] == "queue_then_trends" else trends + queue
+
+    def _skip_reason(self, t, s, covered, ts):
+        name = t["topic"]
+        if not research.is_writable_topic(name, s):
+            return "फ़िल्टर (भाषा/ब्लॉक शब्द)"
+        heads = " ".join(n["title"].lower() for n in t.get("news", [])[:3])
+        if any(w in heads for w in STRONG_BLOCK):
+            return "संवेदनशील खबर (AdSense-safe नहीं)"
+        key = set(norm_topic(name).split())
+        short = (ts - timedelta(hours=12)).isoformat()
+        for c in covered:
+            if c.get("status") != "published" and c["at"] < short:
+                continue
+            other = set(c["key"].split())
+            if key and other and len(key & other) / max(1, min(len(key), len(other))) >= 0.6:
+                return "पहले ही लिखा जा चुका" if c.get("status") == "published" else "हाल ही में ट्राई हुआ"
+        return None
+
+    def _topic(self, t, status, note):
+        self.store.add("topics", {"at": now().isoformat(), "topic": t["topic"], "traffic": t.get("traffic", 0),
+                                  "status": status, "note": note, "source": t.get("source", "")})
+        icon = {"skipped": "⏭️", "published": "✅", "rejected": "❌", "failed": "❌"}.get(status, "•")
+        if status == "skipped":
+            self.emit("scout", f"{icon} छोड़ा: {t['topic']} — {note}", "skip", persist=False)
+
+    def _cover(self, name, ts, status, slug=None):
+        self.store.add("covered", {"key": norm_topic(name), "topic": name, "at": ts.isoformat(), "status": status,
+                                   "slug": slug})
+
+    def _pop_queue(self, name):
+        cur = self.store.get("settings", {}) or {}
+        q = [x for x in cur.get("topic_queue", []) if x != name]
+        settings_mod.update(self.store, {"topic_queue": q})
+
+    def _unique_slug(self, slug):
+        s, i = slug, 2
+        while self.store.post(s):
+            s, i = f"{slug}-{i}", i + 1
+        return s
+
+    def _indexnow(self, s, slugs):
+        key, base = s.get("indexnow_key"), s.get("site_url")
+        if not key or not base:
+            self.emit("indexer", "ℹ️ IndexNow key/साइट URL सेट नहीं — Google sitemap से खुद पढ़ लेगा", "info")
+            return
+        import requests
+        from urllib.parse import urlparse
+        urls = [f"{base}/{x}/" for x in slugs]
+        try:
+            r = requests.post("https://api.indexnow.org/indexnow", timeout=20, json={
+                "host": urlparse(base).netloc, "key": key, "keyLocation": f"{base}/{key}.txt", "urlList": urls})
+            self.emit("indexer", f"📣 Bing/Yandex को {len(urls)} URL भेजे (status {r.status_code})", "ok")
+        except Exception as e:
+            self.emit("indexer", f"IndexNow फेल: {e}", "warn")
+
+    # ------------------------------------------------------------------ dashboard numbers
+    def stats(self):
+        s = settings_mod.load(self.store)
+        posts = self.store.posts()
+        t = now()
+        hours = []
+        for i in range(23, -1, -1):
+            h0 = (t - timedelta(hours=i)).replace(minute=0, second=0)
+            h1 = h0 + timedelta(hours=1)
+            n = sum(1 for p in posts if h0.isoformat() <= p["date"] < h1.isoformat())
+            hours.append({"label": h0.strftime("%H"), "count": n})
+        providers = {}
+        for p in posts[:200]:
+            providers[p.get("provider", "?")] = providers.get(p.get("provider", "?"), 0) + 1
+        nra = self.next_run_at(s)
+        why = self.why_not_due(s)
+        day_ago = (t - timedelta(hours=24)).isoformat()
+        return {
+            "total": len(posts),
+            "today": self.posts_today(),
+            "last24": sum(1 for p in posts if p["date"] >= day_ago),
+            "words_avg": int(sum(p.get("word_count", 0) for p in posts[:50]) / max(1, min(50, len(posts)))),
+            "hours": hours,
+            "providers": providers,
+            "next_run_at": nra.isoformat(),
+            "status_note": why if why not in (None, "due") else None,
+            "per_hour": round(s["posts_per_run"] * 60 / s["interval_minutes"], 2),
+            "per_day_est": min(s["max_posts_per_day"],
+                               int(s["posts_per_run"] * ((s["active_to"] - s["active_from"]) % 24 or 24) * 60 / s["interval_minutes"])),
+            "now": t.isoformat(),
+        }

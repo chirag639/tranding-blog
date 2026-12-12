@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Agent HQ — लॉगिन</title>
+<link rel="stylesheet" href="/static/admin.css"></head>
+<body class="login-body">
+<form class="login" method="post" action="/admin/login">
+  <div class="login-logo">🤖</div>
+  <h1>Blog Agent HQ</h1>
+  <p class="muted">अपने एजेंट्स का कंट्रोल रूम</p>
+  <input type="password" name="password" placeholder="एडमिन पासवर्ड" autofocus required>
+  <button class="btn primary" type="submit">अंदर जाएँ →</button>
+  <p class="err">{{error}}</p>
+  <p class="warn-note">{{note}}</p>
+</form>
+</body></html>

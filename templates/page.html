@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<article class="post page">
+  <h1>{{ title }}</h1>
+  <div class="content">{{ body_html|safe }}</div>
+</article>
+{% endblock %}

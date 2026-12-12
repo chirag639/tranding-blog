@@ -1,0 +1,83 @@
+"""All settings are editable from the dashboard and stored in the database."""
+import os
+
+DEFAULTS = {
+    # --- Agent control
+    "enabled": True,
+    "posts_per_run": 1,
+    "interval_minutes": 60,
+    "max_posts_per_day": 24,
+    "active_from": 0,      # hour 0-23 (IST)
+    "active_to": 24,       # hour 1-24 (IST)
+    "topic_source": "trends_then_queue",   # trends_then_queue | queue_then_trends | queue_only
+    "topic_queue": [],
+    "min_words": 900,
+    "skip_topic_if_covered_within_days": 3,
+    "language": "hi",
+    "geo": "IN",
+    "llm_order": "gemini,groq,openrouter,anthropic,custom",
+    "blocked_keywords": [
+        "death", "dies", "died", "dead", "murder", "killed", "rape", "suicide", "porn", "nude", "leaked video", "mms",
+        "मौत", "निधन", "हत्या", "बलात्कार", "आत्महत्या", "मर्डर",
+        "satta", "matka", "सट्टा", "betting", "casino", "lottery", "लॉटरी"],
+
+    # --- Website
+    "site_name": "ताज़ा ट्रेंड",
+    "site_tagline": "आज क्या ट्रेंड कर रहा है — पूरी जानकारी, आसान हिंदी में",
+    "site_url": "",
+    "locale": "hi_IN",
+    "contact_email": "your-email@example.com",
+    "posts_per_page": 20,
+    "author": {
+        "name": "ताज़ा ट्रेंड डेस्क",
+        "about": "हमारी टीम Google Trends और भरोसेमंद न्यूज़ सोर्स से रिसर्च करके रोज़ ट्रेंडिंग विषयों पर आसान हिंदी में लेख तैयार करती है।",
+    },
+    "categories": {
+        "news": "ताज़ा खबर", "sports": "खेल", "entertainment": "मनोरंजन", "tech": "टेक्नोलॉजी",
+        "business": "बिज़नेस", "education": "शिक्षा और नौकरी", "lifestyle": "लाइफस्टाइल", "world": "दुनिया",
+    },
+
+    # --- Ads & search
+    "adsense_client": "",
+    "adsense_slots": {"in_article_top": "", "in_article_middle": "", "in_article_bottom": ""},
+    "ga_id": "",
+    "google_site_verification": "",
+    "bing_site_verification": "",
+    "indexnow_key": "",
+}
+
+INT_FIELDS = {"posts_per_run": (1, 10), "interval_minutes": (10, 1440), "max_posts_per_day": (1, 200),
+              "active_from": (0, 23), "active_to": (1, 24), "min_words": (300, 3000),
+              "skip_topic_if_covered_within_days": (1, 30), "posts_per_page": (5, 50)}
+
+
+def load(store) -> dict:
+    s = dict(DEFAULTS)
+    s.update(store.get("settings", {}) or {})
+    if os.getenv("SITE_URL") and not s.get("site_url"):
+        s["site_url"] = os.environ["SITE_URL"]
+    s["site_url"] = (s.get("site_url") or "").rstrip("/")
+    return s
+
+
+def update(store, changes: dict) -> dict:
+    cur = store.get("settings", {}) or {}
+    for k, v in changes.items():
+        if k not in DEFAULTS:
+            continue
+        if k in INT_FIELDS:
+            lo, hi = INT_FIELDS[k]
+            v = max(lo, min(hi, int(v)))
+        elif isinstance(DEFAULTS[k], bool):
+            v = bool(v)
+        elif isinstance(DEFAULTS[k], list):
+            if isinstance(v, str):
+                sep = "\n" if k == "topic_queue" else ","
+                v = [x.strip() for x in v.replace("\n" if sep == "," else "\r", sep).split(sep) if x.strip()]
+        elif isinstance(DEFAULTS[k], dict) and not isinstance(v, dict):
+            continue
+        elif isinstance(v, str):
+            v = v.strip()
+        cur[k] = v
+    store.put("settings", cur)
+    return load(store)

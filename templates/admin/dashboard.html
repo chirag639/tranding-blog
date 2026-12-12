@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Agent HQ — ब्लॉग एजेंट कंट्रोल रूम</title>
+<link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="bot">🤖</span><div><b>Agent HQ</b><small id="siteLink"></small></div></div>
+  <div class="status-wrap">
+    <span id="statusPill" class="pill">…</span>
+    <label class="switch" title="एजेंट ON / OFF">
+      <input type="checkbox" id="power"><span class="slider"></span>
+      <span class="switch-label" id="powerLabel">OFF</span>
+    </label>
+  </div>
+  <div class="actions">
+    <div class="runbox">
+      <input type="number" id="runPosts" min="1" max="10" value="1" aria-label="कितनी पोस्ट">
+      <button class="btn primary" id="runNow">▶ अभी चलाओ</button>
+    </div>
+    <button class="btn ghost" id="stopBtn">⏹ रोको</button>
+    <a class="btn ghost small" href="/admin/logout">बाहर</a>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="live">📡 लाइव</button>
+  <button class="tab" data-tab="control">🎛️ कंट्रोल</button>
+  <button class="tab" data-tab="posts">📝 पोस्ट</button>
+  <button class="tab" data-tab="site">💰 साइट और ऐड्स</button>
+</nav>
+
+<div id="alerts"></div>
+
+<main>
+<!-- ============================ LIVE -->
+<section class="view active" id="view-live">
+  <div class="kpis">
+    <div class="kpi"><span>आज की पोस्ट</span><b id="kToday">0</b><small id="kTodayCap"></small></div>
+    <div class="kpi"><span>पिछले 24 घंटे</span><b id="k24">0</b><small>पोस्ट</small></div>
+    <div class="kpi"><span>कुल पोस्ट</span><b id="kTotal">0</b><small>वेबसाइट पर</small></div>
+    <div class="kpi accent"><span>अगला रन</span><b id="kNext">—</b><small id="kNextAt"></small></div>
+    <div class="kpi"><span>स्पीड</span><b id="kSpeed">—</b><small id="kSpeedDay"></small></div>
+    <div class="kpi"><span>औसत लंबाई</span><b id="kWords">0</b><small>शब्द / पोस्ट</small></div>
+  </div>
+
+  <div class="panel office-panel">
+    <div class="panel-h">
+      <h2>🏢 एजेंट ऑफ़िस <small>— कौन क्या कर रहा है, लाइव</small></h2>
+      <span class="now-topic" id="nowTopic"></span>
+    </div>
+    <div class="office" id="office">
+      <svg class="wires" id="wires"></svg>
+      <div class="agents" id="agents"></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <div class="panel-h"><h2>🖥️ लाइव एक्टिविटी</h2>
+        <div class="chips" id="feedFilter"></div></div>
+      <div class="feed" id="feed"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><h2>📈 ट्रेंड रडार <small>— Google पर अभी क्या सर्च हो रहा है</small></h2></div>
+      <div class="radar" id="radar"><p class="muted">पहले रन के बाद यहाँ ट्रेंडिंग टॉपिक दिखेंगे।</p></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <div class="panel-h"><h2>⏱️ पिछले 24 घंटे — हर घंटे की पोस्ट</h2></div>
+      <div class="chart" id="chart"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><h2>🧭 टॉपिक लॉग <small>— लिखा / छोड़ा / क्यों</small></h2></div>
+      <div class="topiclog" id="topicLog"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ CONTROL -->
+<section class="view" id="view-control">
+  <div class="panel">
+    <div class="panel-h"><h2>🎛️ शेड्यूल — कितनी पोस्ट, कितनी देर में</h2></div>
+    <div class="summary" id="schedSummary"></div>
+    <div class="form-grid">
+      <label>हर रन में कितनी पोस्ट
+        <div class="stepper"><button type="button" data-step="-1" data-for="posts_per_run">−</button>
+        <input type="number" id="posts_per_run" min="1" max="10"><button type="button" data-step="1" data-for="posts_per_run">+</button></div>
+      </label>
+      <label>कितनी देर में एक बार चले
+        <select id="interval_minutes">
+          <option value="15">हर 15 मिनट</option><option value="30">हर 30 मिनट</option>
+          <option value="60">हर 1 घंटे</option><option value="90">हर 1.5 घंटे</option>
+          <option value="120">हर 2 घंटे</option><option value="180">हर 3 घंटे</option>
+          <option value="240">हर 4 घंटे</option><option value="360">हर 6 घंटे</option>
+          <option value="720">हर 12 घंटे</option><option value="1440">दिन में 1 बार</option>
+        </select>
+      </label>
+      <label>एक दिन में ज़्यादा से ज़्यादा
+        <input type="number" id="max_posts_per_day" min="1" max="200">
+      </label>
+      <label>कब से कब तक चले (भारत समय)
+        <div class="row2"><select id="active_from"></select><span>से</span><select id="active_to"></select></div>
+      </label>
+      <label>हर पोस्ट कम से कम कितने शब्द
+        <input type="number" id="min_words" min="300" max="3000" step="100">
+      </label>
+      <label>भाषा
+        <select id="language"><option value="hi">हिंदी</option><option value="en">English</option></select>
+      </label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>🧠 टॉपिक कहाँ से लें</h2></div>
+    <div class="radio-row" id="topicSource">
+      <label><input type="radio" name="topic_source" value="trends_then_queue"> पहले Google Trends, फिर मेरी लिस्ट</label>
+      <label><input type="radio" name="topic_source" value="queue_then_trends"> पहले मेरी लिस्ट, फिर Trends</label>
+      <label><input type="radio" name="topic_source" value="queue_only"> सिर्फ़ मेरी लिस्ट</label>
+    </div>
+    <label class="full">मेरी टॉपिक लिस्ट (एक लाइन में एक टॉपिक — लिखने के बाद अपने-आप हट जाएगा)
+      <textarea id="topic_queue" rows="5" placeholder="जैसे:&#10;PM Kisan 22वीं किस्त&#10;iPhone 18 launch date"></textarea>
+    </label>
+    <label class="full">इन शब्दों वाले टॉपिक पर कभी न लिखें (कॉमा से अलग)
+      <textarea id="blocked_keywords" rows="3"></textarea>
+    </label>
+    <label class="full">AI का क्रम (पहला फेल हो तो अगला)
+      <input id="llm_order" placeholder="gemini,groq,openrouter,anthropic,custom">
+    </label>
+    <div class="keys" id="keys"></div>
+  </div>
+  <div class="savebar"><button class="btn primary big" id="saveControl">💾 सेव करो</button><span class="saved" id="savedControl"></span></div>
+</section>
+
+<!-- ============================ POSTS -->
+<section class="view" id="view-posts">
+  <div class="panel">
+    <div class="panel-h"><h2>📝 सारी पोस्ट <small id="postCount"></small></h2>
+      <input class="search" id="postSearch" placeholder="पोस्ट खोजें…"></div>
+    <div class="posts" id="posts"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-h"><h2>🗂️ पिछले रन</h2></div>
+    <div class="runs" id="runs"></div>
+  </div>
+</section>
+
+<!-- ============================ SITE -->
+<section class="view" id="view-site">
+  <div class="panel">
+    <div class="panel-h"><h2>🌐 वेबसाइट</h2></div>
+    <div class="form-grid">
+      <label>साइट का नाम<input id="site_name"></label>
+      <label>टैगलाइन<input id="site_tagline"></label>
+      <label>साइट URL (डोमेन लगने के बाद)<input id="site_url" placeholder="https://taazatrend.in"></label>
+      <label>संपर्क ईमेल<input id="contact_email"></label>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-h"><h2>💰 Google AdSense</h2></div>
+    <p class="muted">Publisher ID डालते ही हर पेज पर Auto Ads कोड और <code>/ads.txt</code> अपने-आप लग जाएगा।</p>
+    <div class="form-grid">
+      <label>AdSense Publisher ID<input id="adsense_client" placeholder="ca-pub-XXXXXXXXXXXXXXXX"></label>
+      <label>आर्टिकल ऊपर वाला ऐड-स्लॉट ID<input id="slot_top" placeholder="(ऑप्शनल)"></label>
+      <label>आर्टिकल बीच वाला ऐड-स्लॉट ID<input id="slot_mid" placeholder="(ऑप्शनल)"></label>
+      <label>आर्टिकल नीचे वाला ऐड-स्लॉट ID<input id="slot_bot" placeholder="(ऑप्शनल)"></label>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-h"><h2>🔎 सर्च इंजन और एनालिटिक्स</h2></div>
+    <div class="form-grid">
+      <label>Google Search Console कोड<input id="google_site_verification" placeholder="content=&quot;…&quot; वाला कोड"></label>
+      <label>Bing Webmaster कोड<input id="bing_site_verification"></label>
+      <label>Google Analytics ID<input id="ga_id" placeholder="G-XXXXXXX"></label>
+      <label>IndexNow key <div class="row2"><input id="indexnow_key"><button class="btn ghost small" type="button" id="genKey">बनाओ</button></div></label>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-h"><h2>⚙️ सिस्टम</h2></div>
+    <div id="system"></div>
+  </div>
+  <div class="savebar"><button class="btn primary big" id="saveSite">💾 सेव करो</button><span class="saved" id="savedSite"></span></div>
+</section>
+</main>
+
+<div class="toast" id="toast"></div>
+<script src="/static/admin.js"></script>
+</body>
+</html>

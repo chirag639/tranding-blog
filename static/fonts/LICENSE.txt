@@ -1,0 +1,1 @@
+FreeSans / FreeSansBold — GNU FreeFont (GPLv3 with font exception). Used only to draw featured images.
