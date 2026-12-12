@@ -234,7 +234,7 @@ function renderPosts() {
 $("#postSearch").oninput = renderPosts;
 
 function renderSystem() {
-  const k = OV.keys, names = {gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom", pexels: "Pexels (फ़ोटो)"};
+  const k = OV.keys, names = {gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom", pexels: "Pexels (ऑप्शनल)"};
   $("#keys").innerHTML = "<span class='muted' style='font-size:13px'>AI keys (Render में डाली जाती हैं):</span>" +
     Object.entries(k).map(([n, ok]) => `<span class="key ${ok ? "yes" : ""}">${ok ? "✅" : "⚪"} ${names[n]}</span>`).join("");
   $("#system").innerHTML = `

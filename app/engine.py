@@ -218,7 +218,7 @@ class Engine:
                 queries = a.get("image_queries") or [[name, name]]
                 used = {img["id"] for p in self.store.posts()[:300] for img in (p.get("images") or [])}
                 try:
-                    a["images"] = photos.find_images(queries, s["images_per_post"], used)
+                    a["images"] = photos.find_images(queries, s["images_per_post"], used, topic=name, lang=s["language"])
                 except Exception as e:
                     self.emit("photo", f"फ़ोटो नहीं मिली: {str(e)[:120]}", "warn")
                 if a["images"]:

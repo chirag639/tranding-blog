@@ -45,9 +45,29 @@ def fake_get(url, **kw):
             "thumbnail": f"https://picsum.photos/seed/{q.replace(' ', '')}{i}/800/450", "width": 1600, "height": 900, "creator": "Test Photographer",
             "creator_url": "https://example.com", "license": "by", "license_version": "2.0", "source": "wikimedia",
             "foreign_landing_url": "https://example.com/p"} for i in range(4)]}))
+    if "commons.wikimedia.org" in url:
+        import json as _j
+        pr = kw.get("params", {})
+        if pr.get("list") == "search":
+            q = pr["srsearch"].replace(" filetype:bitmap", "").replace(" ", "_")
+            return R(_j.dumps({"query": {"search": [{"title": f"File:{q}_{i}.jpg"} for i in range(3)] + [{"title": "File:Some_map.jpg"}]}}))
+        pages = {}
+        for i, t in enumerate(pr["titles"].split("|")):
+            name = t.replace("File:", "")
+            pages[str(i)] = {"title": t, "imageinfo": [{"mime": "image/jpeg", "width": 3000, "height": 2000,
+                "url": f"https://upload.wikimedia.org/wikipedia/commons/a/ab/{name}",
+                "thumburl": f"https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/{name}/1600px-{name}",
+                "thumbwidth": 1600, "thumbheight": 1067, "descriptionurl": f"https://commons.wikimedia.org/wiki/{t}",
+                "extmetadata": {"LicenseShortName": {"value": "CC BY-SA 4.0"}, "Artist": {"value": "<a href='x'>Test Author</a>"},
+                                "LicenseUrl": {"value": "https://creativecommons.org/licenses/by-sa/4.0"}}}]}
+        return R(_j.dumps({"query": {"pages": pages}}))
     if "wikipedia.org" in url:
-        if "opensearch" in str(kw.get("params", {}).get("action","")): return R('["q",["Topic"],[],[]]')
-        return R('{"title":"Topic","extract":"Background summary from encyclopedia."}')
+        import json as _j
+        pr = kw.get("params", {})
+        if str(pr.get("action", "")) == "opensearch":
+            return R(_j.dumps(["q", [pr.get("search", "Topic")], [], []]))
+        return R(_j.dumps({"title": "Topic", "extract": "Background summary from encyclopedia.",
+                           "originalimage": {"source": "https://upload.wikimedia.org/wikipedia/commons/1/11/Lead_photo.jpg"}}))
     return R(ARTICLE)
 requests.get = fake_get
 
