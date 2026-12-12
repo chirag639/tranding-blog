@@ -12,7 +12,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTe
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import blog, llm, settings as settings_mod
+from . import blog, llm, settings as settings_mod, social
 from .common import STATIC_DIR, log
 from .engine import AGENTS, Engine
 from .images import make_og
@@ -96,11 +96,12 @@ def api_live(request: Request, after: int = 0):
 def api_overview(request: Request):
     authed(request)
     s = S()
-    posts = [{k: p.get(k) for k in ("slug", "title", "date", "word_count", "provider", "category", "traffic", "topic")}
+    posts = [{k: p.get(k) for k in ("slug", "title", "date", "word_count", "provider", "category", "traffic", "topic", "shares")}
              for p in store.posts()[:300]]
     keys = {name: bool(os.getenv(env)) for name, (env, _) in llm.PROVIDERS.items()}
     keys["pexels"] = bool(os.getenv("PEXELS_API_KEY"))
-    return {"settings": s, "agents": AGENTS, "posts": posts, "topics": store.recent("topics", 120),
+    s = dict(s, social=social.masked(s.get("social")))
+    return {"settings": s, "agents": AGENTS, "channels": social.CHANNELS, "posts": posts, "topics": store.recent("topics", 120),
             "runs": store.recent("runs", 60), "keys": keys, "storage": store.kind,
             "base": base_url(request, s), "cron_url": f"{base_url(request, s)}/cron?key={CRON_KEY}" if CRON_KEY else "",
             "password_default": not ADMIN_PASSWORD}
@@ -135,7 +136,30 @@ def api_settings(request: Request, data: dict = Body(...)):
     authed(request)
     s = settings_mod.update(store, data)
     engine.emit("scout", "⚙️ सेटिंग्स अपडेट हुईं", "info")
-    return {"ok": True, "settings": s}
+    return {"ok": True, "settings": dict(s, social=social.masked(s.get("social")))}
+
+
+@app.post("/api/social/test")
+def api_social_test(request: Request, data: dict = Body(...)):
+    """Share the newest post to one channel right now (to check the keys work)."""
+    authed(request)
+    ch = data.get("channel")
+    s = S()
+    posts = store.posts()
+    if ch not in social.CHANNELS:
+        raise HTTPException(400, "unknown channel")
+    if not posts:
+        return {"ok": False, "error": "अभी कोई पोस्ट नहीं है — पहले एक ब्लॉग बनवाएँ"}
+    cfg = (s.get("social") or {}).get(ch) or {}
+    missing = [f for f in social.CHANNELS[ch]["fields"] if not cfg.get(f)]
+    if missing:
+        return {"ok": False, "error": "ये खाने भरकर सेव करें: " + ", ".join(missing)}
+    res = social.share(posts[0], engine.base_url(s) or base_url(request, s), s.get("social"), only=ch)[ch]
+    p = dict(posts[0]); p.setdefault("shares", {})[ch] = res
+    store.save_post(p)
+    engine.emit("social", f"🧪 टेस्ट शेयर {social.CHANNELS[ch]['name']}: {'✅ हो गया' if res['ok'] else '❌ ' + res['error'][:120]}",
+                "ok" if res["ok"] else "warn")
+    return res
 
 
 @app.post("/api/toggle")

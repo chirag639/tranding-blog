@@ -71,6 +71,24 @@ def fake_get(url, **kw):
     return R(ARTICLE)
 requests.get = fake_get
 
+_real_post = requests.post
+def fake_post(url, **kw):
+    """Fake social networks for offline tests."""
+    if "api.telegram.org" in url:
+        return R('{"ok": true, "result": {"message_id": 42}}')
+    if "discord.com" in url:
+        return R("", 204)
+    if "graph.facebook.com" in url:
+        return R('{"error": {"message": "Invalid OAuth access token (test)"}}', 400)
+    if "bsky.social" in url and "createSession" in url:
+        return R('{"accessJwt": "jwt", "did": "did:plc:test"}')
+    if "bsky.social" in url:
+        return R('{"uri": "at://did:plc:test/post/1", "blob": {"ref": "x"}}')
+    if "indexnow" in url:
+        return R("", 200)
+    return _real_post(url, **kw)
+requests.post = fake_post
+
 
 import uvicorn
 if __name__ == "__main__":

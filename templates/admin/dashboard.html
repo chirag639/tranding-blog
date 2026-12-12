@@ -30,6 +30,7 @@
 <nav class="tabs">
   <button class="tab active" data-tab="live">📡 लाइव</button>
   <button class="tab" data-tab="views">📊 व्यूज़</button>
+  <button class="tab" data-tab="share">📢 शेयरिंग</button>
   <button class="tab" data-tab="control">🎛️ कंट्रोल</button>
   <button class="tab" data-tab="posts">📝 पोस्ट</button>
   <button class="tab" data-tab="site">💰 साइट और ऐड्स</button>
@@ -123,6 +124,20 @@
       बॉट और आपकी अपनी विज़िट गिनती में नहीं जुड़तीं।</p>
     </div>
   </div>
+</section>
+
+<!-- ============================ SHARE -->
+<section class="view" id="view-share">
+  <div class="summary">हर नई पोस्ट बनते ही <b>📢 सोशल शेयरर</b> एजेंट उसका लिंक फ़ोटो के साथ नीचे चालू किए गए चैनलों पर अपने-आप डाल देगा।
+    जो चैनल जोड़ना है उसका स्विच ON करें, keys भरें, <b>सेव करो</b> दबाएँ, फिर <b>🧪 टेस्ट</b> से चेक करें।</div>
+  <div class="share-grid" id="shareCards"></div>
+  <div class="panel">
+    <div class="panel-h"><h2>✋ Reddit, X (Twitter), WhatsApp — हाथ से शेयर करें</h2></div>
+    <p class="muted" style="margin:0">Reddit ने नए ऑटोमेशन (API) देना बंद कर दिया है और अपने-आप डाले गए लिंक को स्पैम मानकर अकाउंट बैन कर देता है।
+    X (Twitter) हर लिंक वाली पोस्ट के पैसे लेता है। इसलिए इन पर ऑटो-पोस्ट नहीं किया गया — <b>📝 पोस्ट</b> टैब में हर पोस्ट के नीचे
+    एक-टैप शेयर बटन हैं। Reddit पर सही subreddit में, नियम पढ़कर, कभी-कभी अपनी सबसे अच्छी पोस्ट डालें।</p>
+  </div>
+  <div class="savebar"><button class="btn primary big" id="saveShare">💾 सेव करो</button><span class="saved" id="savedShare"></span></div>
 </section>
 
 <!-- ============================ CONTROL -->

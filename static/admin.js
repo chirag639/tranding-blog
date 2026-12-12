@@ -1,7 +1,7 @@
 /* Agent HQ dashboard — live agents, feed, controls */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const COLORS = {scout: "#22d3ee", researcher: "#60a5fa", writer: "#f472b6", editor: "#fbbf24", photo: "#fb923c", publisher: "#34d399", indexer: "#a78bfa"};
+const COLORS = {scout: "#22d3ee", researcher: "#60a5fa", writer: "#f472b6", editor: "#fbbf24", photo: "#fb923c", publisher: "#34d399", social: "#38bdf8", indexer: "#a78bfa"};
 const STATUS_TXT = {idle: "आराम", working: "काम पर", done: "हो गया", error: "दिक्कत"};
 let OV = null, lastId = 0, LIVE = null, feedFilter = "all", serverSkew = 0, firstLive = true;
 
@@ -222,7 +222,7 @@ function renderPosts() {
   const q = $("#postSearch").value.trim().toLowerCase(), list = OV.posts.filter(p => !q || (p.title + p.topic).toLowerCase().includes(q));
   $("#postCount").textContent = `— ${fmtInt(OV.posts.length)}`;
   $("#posts").innerHTML = list.length ? list.map(p => `<div class="prow">
-      <div><a href="${OV.base}/${p.slug}/" target="_blank">${esc(p.title)}</a><div class="m">${esc(OV.settings.categories[p.category] || p.category)} · ${esc(p.topic || "")}</div></div>
+      <div><a href="${OV.base}/${p.slug}/" target="_blank">${esc(p.title)}</a><div class="m">${esc(OV.settings.categories[p.category] || p.category)} · ${esc(p.topic || "")}</div>${shareLinks(p)}</div>
       <span class="m">${dt(p.date)}</span><span class="m hide-m">👀 ${fmtInt(VW?.per_post?.[p.slug]?.total || 0)} व्यूज़</span><span class="m hide-m">${esc(p.provider || "")}</span>
       <button class="del" title="हटाओ" data-slug="${esc(p.slug)}">🗑️</button></div>`).join("") : '<p class="muted">कोई पोस्ट नहीं।</p>';
   $$("#posts .del").forEach(b => b.onclick = async () => {
@@ -233,6 +233,68 @@ function renderPosts() {
     <span>✅ ${r.published.length} पोस्ट</span><span class="muted">${r.candidates} टॉपिक देखे · ${r.seconds}s${r.stopped ? " · रोका" : ""}</span></div>`).join("") || '<p class="muted">अभी कोई रन नहीं।</p>';
 }
 $("#postSearch").oninput = renderPosts;
+
+/* ---------------------------------------------------------------- social sharing */
+const FIELD_LABEL = {bot_token: "Bot Token", chat_id: "चैनल (@username)", page_id: "Page ID", page_token: "Page Access Token",
+  handle: "Handle (name.bsky.social)", app_password: "App Password", access_token: "Access Token", board_id: "Board ID",
+  instance: "सर्वर (जैसे mastodon.social)", webhook_url: "Webhook URL"};
+const SECRET = new Set(["bot_token", "page_token", "app_password", "access_token", "webhook_url"]);
+const HELP = {
+  telegram: "Telegram में @BotFather → /newbot → Bot Token मिलेगा। अपना चैनल बनाओ, बॉट को चैनल का Admin बनाओ। चैनल में @username वाला नाम डालो।",
+  facebook: "developers.facebook.com → My Apps → App बनाओ → Graph API Explorer में अपना पेज चुनो (pages_manage_posts) → Page Access Token (long-lived)। Page ID पेज के About में मिलेगी।",
+  bluesky: "bsky.app → Settings → Privacy and security → App passwords → Add। Handle जैसे chirag.bsky.social।",
+  pinterest: "developers.pinterest.com → App बनाओ → Access Token (pins:write)। Board ID अपने बोर्ड से। नई App को Pinterest से approval लेना पड़ता है।",
+  mastodon: "Mastodon → Preferences → Development → New application (write:statuses) → Access Token।",
+  discord: "Discord सर्वर → चैनल की Settings → Integrations → Webhooks → New Webhook → Copy Webhook URL।",
+};
+function lastShare(ch) {
+  for (const p of OV.posts || []) { const r = p.shares?.[ch]; if (r) return r; }
+  return null;
+}
+function renderShare() {
+  const S = OV.settings.social || {};
+  $("#shareCards").innerHTML = Object.entries(OV.channels).map(([ch, info]) => {
+    const c = S[ch] || {}, last = lastShare(ch);
+    const st = last ? (last.ok ? `<span class="st published">✅ आख़िरी शेयर ${dt(last.at)}</span>` : `<span class="st failed" title="${esc(last.error)}">❌ ${esc((last.error || "").slice(0, 60))}</span>`) : "";
+    return `<div class="panel scard ${c.enabled ? "on" : ""}" data-ch="${ch}">
+      <div class="panel-h"><h2>${esc(info.name)}</h2>
+        <label class="switch"><input type="checkbox" class="s-en" ${c.enabled ? "checked" : ""}><span class="slider"></span></label></div>
+      ${info.fields.map(f => `<label>${FIELD_LABEL[f] || f}<input class="s-f" data-f="${f}" ${SECRET.has(f) ? 'autocomplete="off"' : ""} value="${esc(c[f] || "")}"></label>`).join("")}
+      <label>एक दिन में ज़्यादा से ज़्यादा<input class="s-max" type="number" min="1" max="100" value="${c.max_per_day || 24}"></label>
+      <p class="help">${HELP[ch] || ""}</p>
+      <div class="row2"><button class="btn ghost small s-test">🧪 टेस्ट (नई पोस्ट शेयर करेगा)</button>${st}</div>
+    </div>`;
+  }).join("");
+  $$("#shareCards .s-test").forEach(b => b.onclick = async () => {
+    const ch = b.closest(".scard").dataset.ch;
+    b.disabled = true; b.textContent = "⏳ भेज रहा है…";
+    await saveShare(true);
+    const r = await api("/api/social/test", {method: "POST", body: JSON.stringify({channel: ch})});
+    toast(r.ok ? "✅ टेस्ट पोस्ट चली गई!" : "❌ " + (r.error || "फेल").slice(0, 120));
+    b.disabled = false; b.textContent = "🧪 टेस्ट (नई पोस्ट शेयर करेगा)"; loadOverview();
+  });
+}
+async function saveShare(silent) {
+  const social = {};
+  $$("#shareCards .scard").forEach(card => {
+    const c = {enabled: $(".s-en", card).checked, max_per_day: +$(".s-max", card).value || 24};
+    $$(".s-f", card).forEach(i => c[i.dataset.f] = i.value);
+    social[card.dataset.ch] = c;
+  });
+  const r = await api("/api/settings", {method: "POST", body: JSON.stringify({social})});
+  OV.settings = r.settings;
+  if (!silent) { $("#savedShare").textContent = "✓ सेव हो गया"; setTimeout(() => $("#savedShare").textContent = "", 2500); toast("💾 सेव हो गया"); renderShare(); }
+}
+$("#saveShare").onclick = () => saveShare(false);
+function shareLinks(p) {
+  const u = encodeURIComponent(`${OV.base}/${p.slug}/`), t = encodeURIComponent(p.title);
+  return `<div class="shr">📤 <a target="_blank" href="https://wa.me/?text=${t}%20${u}">WhatsApp</a>
+    <a target="_blank" href="https://t.me/share/url?url=${u}&text=${t}">Telegram</a>
+    <a target="_blank" href="https://www.facebook.com/sharer/sharer.php?u=${u}">Facebook</a>
+    <a target="_blank" href="https://www.reddit.com/submit?url=${u}&title=${t}">Reddit</a>
+    <a target="_blank" href="https://twitter.com/intent/tweet?url=${u}&text=${t}">X</a>
+    ${Object.entries(p.shares || {}).filter(([, r]) => r.ok).map(([c]) => `<span class="st published">✓ ${esc(OV.channels[c]?.name || c)}</span>`).join("")}</div>`;
+}
 
 /* ---------------------------------------------------------------- views */
 let VW = null, topRange = "today", srcRange = "sources_today";
@@ -297,6 +359,7 @@ async function loadOverview() {
   OV = await api("/api/overview");
   if (!$("#agents").children.length) buildAgents(OV.agents);
   fillForms(OV.settings); renderPosts(); renderSystem(); renderTopicLog(); renderRadar(); updateStatus();
+  if (!document.activeElement?.closest?.("#shareCards")) renderShare();
 }
 
 /* ---------------------------------------------------------------- live polling */

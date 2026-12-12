@@ -44,6 +44,7 @@ DEFAULTS = {
     "custom_ads": {"head": "", "body_end": "", "in_article_top": "", "in_article_middle": "",
                    "in_article_bottom": "", "sidebar": "", "list_top": ""},
     "ads_txt_extra": "",
+    "social": {},
     "ga_id": "",
     "google_site_verification": "",
     "bing_site_verification": "",
@@ -69,6 +70,10 @@ def update(store, changes: dict) -> dict:
     cur = store.get("settings", {}) or {}
     for k, v in changes.items():
         if k not in DEFAULTS:
+            continue
+        if k == "social":
+            from .social import merge
+            cur["social"] = merge(cur.get("social"), v)
             continue
         if k in INT_FIELDS:
             lo, hi = INT_FIELDS[k]

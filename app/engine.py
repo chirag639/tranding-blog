@@ -6,7 +6,7 @@ import uuid
 from collections import deque
 from datetime import datetime, timedelta
 
-from . import photos, research, settings as settings_mod, writer
+from . import photos, research, settings as settings_mod, social, writer
 from .common import add_log_hook, log, norm_topic, now
 
 AGENTS = [
@@ -16,6 +16,7 @@ AGENTS = [
     {"key": "editor", "name": "एडिटर", "icon": "🧐", "job": "क्वालिटी चेक करता है"},
     {"key": "photo", "name": "फ़ोटो एडिटर", "icon": "📸", "job": "पोस्ट के लिए फ्री फ़ोटो चुनता है"},
     {"key": "publisher", "name": "पब्लिशर", "icon": "🚀", "job": "वेबसाइट पर पोस्ट डालता है"},
+    {"key": "social", "name": "सोशल शेयरर", "icon": "📢", "job": "Telegram, Facebook वगैरह पर लिंक डालता है"},
     {"key": "indexer", "name": "SEO पिंगर", "icon": "📣", "job": "सर्च इंजन को नए पेज बताता है"},
 ]
 STRONG_BLOCK = ["death", "dies", "died", "killed", "murder", "rape", "suicide", "मौत", "निधन", "हत्या", "आत्महत्या"]
@@ -238,9 +239,10 @@ class Engine:
             self._topic(t, "published", a["slug"])
             written.append(a["slug"])
             self.emit("publisher", f"✅ लाइव: {a['title']}", "ok", {"slug": a["slug"]})
+            self._share(a, s)
 
         if written:
-            self.flow("publisher", "indexer", f"{len(written)} नए पेज")
+            self.flow("social", "indexer", f"{len(written)} नए पेज")
             self.work("indexer", "सर्च इंजन को बता रहा है…")
             self._indexnow(s, written)
         elif not self.stop_flag.is_set():
@@ -308,8 +310,42 @@ class Engine:
             s, i = f"{slug}-{i}", i + 1
         return s
 
+    def base_url(self, s):
+        return (s.get("site_url") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
+
+    def shares_today(self):
+        day = now().date().isoformat()
+        cnt = {}
+        for p in self.store.posts()[:200]:
+            for ch, r in (p.get("shares") or {}).items():
+                if r.get("ok") and r.get("at", "").startswith(day):
+                    cnt[ch] = cnt.get(ch, 0) + 1
+        return cnt
+
+    def _share(self, a, s):
+        chans = [c for c in social.CHANNELS if social.ready(c, (s.get("social") or {}).get(c) or {})]
+        self.flow("publisher", "social", "नया लिंक")
+        if not chans:
+            self.work("social", "कोई चैनल चालू नहीं")
+            self.emit("social", "ℹ️ कोई सोशल चैनल सेट नहीं — '📢 शेयरिंग' टैब में Telegram/Facebook जोड़ें", "info")
+            return
+        base = self.base_url(s)
+        if not base:
+            self.emit("social", "साइट URL पता नहीं — 'साइट और ऐड्स' में साइट URL डालें", "warn")
+            return
+        self.work("social", f"{len(chans)} जगह शेयर कर रहा है…")
+        res = social.share(a, base, s.get("social"), shares_today=self.shares_today())
+        a["shares"] = res
+        self.store.save_post(a)
+        ok = [social.CHANNELS[c]["name"] for c, r in res.items() if r["ok"]]
+        bad = [f"{social.CHANNELS[c]['name']} ({r['error'][:60]})" for c, r in res.items() if not r["ok"]]
+        if ok:
+            self.emit("social", f"✅ शेयर हुआ: {', '.join(ok)}", "ok")
+        if bad:
+            self.emit("social", f"❌ शेयर नहीं हुआ: {'; '.join(bad)}", "warn")
+
     def _indexnow(self, s, slugs):
-        key, base = s.get("indexnow_key"), s.get("site_url")
+        key, base = s.get("indexnow_key"), self.base_url(s)
         if not key or not base:
             self.emit("indexer", "ℹ️ IndexNow key/साइट URL सेट नहीं — Google sitemap से खुद पढ़ लेगा", "info")
             return
