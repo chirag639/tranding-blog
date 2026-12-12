@@ -92,6 +92,15 @@ def update(store, changes: dict) -> dict:
             v = str(v).strip()
         elif isinstance(v, str):
             v = v.strip()
+            if k in ("google_site_verification", "bing_site_verification") and "content=" in v:
+                # user pasted the whole <meta ... content="CODE"> tag — keep only the code
+                import re as _re
+                m = _re.search(r'content\s*=\s*["\']([^"\']+)', v)
+                v = m.group(1).strip() if m else v
+            if k == "adsense_client" and v:
+                import re as _re
+                m = _re.search(r"(?:ca-)?pub-\d{10,20}", v)
+                v = ("ca-" + m.group(0).replace("ca-", "")) if m else v
         cur[k] = v
     store.put("settings", cur)
     return load(store)

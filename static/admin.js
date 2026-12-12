@@ -348,6 +348,8 @@ function renderSystem() {
     <div class="sysrow"><span>Sitemap (Search Console में डालें)</span><span class="copy">${esc(OV.base)}/sitemap.xml · ${esc(OV.base)}/news-sitemap.xml</span></div>
     <div class="sysrow"><span>24×7 जगाए रखने का URL (cron-job.org पर हर 10 मिनट)</span><span class="copy">${OV.cron_url ? esc(OV.cron_url) : "CRON_KEY सेट नहीं"}</span></div>`;
   const al = [];
+  const ac = OV.settings.adsense_client || "";
+  if (ac && !/^ca-pub-\d{10,}$/.test(ac)) al.push(`⚠️ AdSense Publisher ID गलत लग रहा है ("${esc(ac)}") — ये ca-pub- से शुरू होकर 16 अंकों का होता है (AdSense → Account → Account information)। गलत ID से ऐड नहीं चलेंगे।`);
   if (OV.password_default) al.push("⚠️ एडमिन पासवर्ड डिफ़ॉल्ट (admin123) है — Render में ADMIN_PASSWORD सेट करें।");
   if (OV.storage !== "mongodb") al.push("⚠️ MONGODB_URI सेट नहीं — Render पर पोस्ट रीस्टार्ट होने पर मिट जाएँगी।");
   if (!Object.values(k).some(Boolean)) al.push("⚠️ कोई AI key नहीं मिली — Render → Environment में GEMINI_API_KEY या GROQ_API_KEY डालें।");
