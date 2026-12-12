@@ -29,6 +29,7 @@
 
 <nav class="tabs">
   <button class="tab active" data-tab="live">📡 लाइव</button>
+  <button class="tab" data-tab="views">📊 व्यूज़</button>
   <button class="tab" data-tab="control">🎛️ कंट्रोल</button>
   <button class="tab" data-tab="posts">📝 पोस्ट</button>
   <button class="tab" data-tab="site">💰 साइट और ऐड्स</button>
@@ -45,7 +46,7 @@
     <div class="kpi"><span>कुल पोस्ट</span><b id="kTotal">0</b><small>वेबसाइट पर</small></div>
     <div class="kpi accent"><span>अगला रन</span><b id="kNext">—</b><small id="kNextAt"></small></div>
     <div class="kpi"><span>स्पीड</span><b id="kSpeed">—</b><small id="kSpeedDay"></small></div>
-    <div class="kpi"><span>औसत लंबाई</span><b id="kWords">0</b><small>शब्द / पोस्ट</small></div>
+    <div class="kpi"><span>आज के व्यूज़</span><b id="kViews">0</b><small id="kOnline">—</small></div>
   </div>
 
   <div class="panel office-panel">
@@ -79,6 +80,47 @@
     <div class="panel">
       <div class="panel-h"><h2>🧭 टॉपिक लॉग <small>— लिखा / छोड़ा / क्यों</small></h2></div>
       <div class="topiclog" id="topicLog"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ VIEWS -->
+<section class="view" id="view-views">
+  <div class="kpis">
+    <div class="kpi accent"><span>अभी साइट पर</span><b id="vOnline">0</b><small>पिछले 5 मिनट में</small></div>
+    <div class="kpi"><span>आज के व्यूज़</span><b id="vToday">0</b><small id="vYest"></small></div>
+    <div class="kpi"><span>आज के विज़िटर</span><b id="vVisitors">0</b><small id="vDevice"></small></div>
+    <div class="kpi"><span>पिछले 7 दिन</span><b id="vWeek">0</b><small>व्यूज़</small></div>
+    <div class="kpi"><span>पिछले 30 दिन</span><b id="vMonth">0</b><small>व्यूज़</small></div>
+    <div class="kpi"><span>पोस्ट पर कुल व्यूज़</span><b id="vAll">0</b><small>शुरू से अब तक</small></div>
+  </div>
+  <div class="panel">
+    <div class="panel-h"><h2>🟢 अभी लोग क्या पढ़ रहे हैं</h2></div>
+    <div id="vOnlinePages" class="topiclog"></div>
+  </div>
+  <div class="grid2">
+    <div class="panel"><div class="panel-h"><h2>⏱️ पिछले 24 घंटे — हर घंटे के व्यूज़</h2></div><div class="chart" id="vHours"></div></div>
+    <div class="panel"><div class="panel-h"><h2>📅 पिछले 30 दिन — रोज़ के व्यूज़</h2></div><div class="chart thin" id="vDays"></div></div>
+  </div>
+  <div class="grid2">
+    <div class="panel">
+      <div class="panel-h"><h2>🏆 सबसे ज़्यादा पढ़ी गई पोस्ट</h2>
+        <div class="chips" id="topRange">
+          <button class="chip on" data-r="today" style="--c:#22d3ee">आज</button>
+          <button class="chip" data-r="week" style="--c:#22d3ee">7 दिन</button>
+          <button class="chip" data-r="all" style="--c:#22d3ee">शुरू से</button>
+        </div></div>
+      <div id="vTop" class="toplist"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><h2>🧭 लोग कहाँ से आ रहे हैं</h2>
+        <div class="chips" id="srcRange">
+          <button class="chip on" data-r="sources_today" style="--c:#f472b6">आज</button>
+          <button class="chip" data-r="sources_week" style="--c:#f472b6">7 दिन</button>
+        </div></div>
+      <div id="vSources" class="radar"></div>
+      <p class="muted" style="font-size:13px;margin:12px 0 0">Google से कौन से कीवर्ड पर लोग आए, ये Google Search Console में दिखता है।
+      बॉट और आपकी अपनी विज़िट गिनती में नहीं जुड़तीं।</p>
     </div>
   </div>
 </section>

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .common import ROOT
 
-COLLECTIONS = ["posts", "covered", "topics", "runs", "events", "kv"]
+COLLECTIONS = ["posts", "covered", "topics", "runs", "events", "kv", "counters"]
 LIMITS = {"covered": 3000, "topics": 400, "runs": 1000, "events": 600}
 
 
@@ -21,7 +21,7 @@ class FileStore:
         self.data = {}
         for c in COLLECTIONS:
             f = self.dir / f"{c}.json"
-            self.data[c] = json.loads(f.read_text(encoding="utf-8")) if f.exists() else ([] if c != "kv" else {})
+            self.data[c] = json.loads(f.read_text(encoding="utf-8")) if f.exists() else ({} if c in ("kv", "counters") else [])
 
     def _save(self, c):
         (self.dir / f"{c}.json").write_text(json.dumps(self.data[c], ensure_ascii=False), encoding="utf-8")
@@ -66,6 +66,23 @@ class FileStore:
     def since(self, c, field, value):
         with self.lock:
             return [d for d in self.data[c] if d.get(field, "") >= value]
+
+    # counters (page views)
+    def incr_many(self, updates):
+        with self.lock:
+            for cid, fields in updates.items():
+                doc = self.data["counters"].setdefault(cid, {})
+                for f, n in fields.items():
+                    doc[f] = doc.get(f, 0) + n
+            self._save("counters")
+
+    def counters(self, ids):
+        with self.lock:
+            return {i: dict(self.data["counters"][i]) for i in ids if i in self.data["counters"]}
+
+    def counters_prefix(self, prefix):
+        with self.lock:
+            return {k: dict(v) for k, v in self.data["counters"].items() if k.startswith(prefix)}
 
     # posts
     def all_posts(self):
@@ -137,6 +154,19 @@ class MongoStore:
 
     def all_posts(self):
         return [self._clean(d) for d in self.db.posts.find().sort("date", -1)]
+
+    def incr_many(self, updates):
+        from pymongo import UpdateOne
+        ops = [UpdateOne({"_id": cid}, {"$inc": fields}, upsert=True) for cid, fields in updates.items()]
+        if ops:
+            self.db.counters.bulk_write(ops, ordered=False)
+
+    def counters(self, ids):
+        return {d.pop("_id"): d for d in self.db.counters.find({"_id": {"$in": list(ids)}})}
+
+    def counters_prefix(self, prefix):
+        import re as _re
+        return {d.pop("_id"): d for d in self.db.counters.find({"_id": {"$regex": "^" + _re.escape(prefix)}})}
 
     def save_post(self, post):
         self.db.posts.replace_one({"slug": post["slug"]}, dict(post), upsert=True)

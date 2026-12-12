@@ -17,6 +17,7 @@ from .common import STATIC_DIR, log
 from .engine import AGENTS, Engine
 from .images import make_og
 from .store import Store
+from .views import Views
 
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
@@ -25,12 +26,14 @@ OG_DIR = Path(os.getenv("OG_CACHE", "/tmp/og-cache"))
 
 store = Store()
 engine = Engine(store)
+views = Views(store)
 
 
 @asynccontextmanager
 async def lifespan(_app):
     if os.getenv("DISABLE_SCHEDULER") != "1":
         threading.Thread(target=engine.scheduler_loop, daemon=True).start()
+    threading.Thread(target=views.loop, daemon=True).start()
     log(f"App ready — storage: {store.kind}")
     yield
 
@@ -101,6 +104,30 @@ def api_overview(request: Request):
             "runs": store.recent("runs", 60), "keys": keys, "storage": store.kind,
             "base": base_url(request, s), "cron_url": f"{base_url(request, s)}/cron?key={CRON_KEY}" if CRON_KEY else "",
             "password_default": not ADMIN_PASSWORD}
+
+
+@app.get("/api/views")
+def api_views(request: Request):
+    authed(request)
+    return views.report(store.posts())
+
+
+@app.post("/hit")
+async def hit(request: Request):
+    """Called by a tiny script on every blog page (bots don't run it). The admin's own visits are skipped."""
+    if request.session.get("admin"):
+        return Response(status_code=204)
+    try:
+        data = await request.json()
+    except Exception:
+        return Response(status_code=204)
+    path = str(data.get("p") or "/")[:200]
+    slug = path.strip("/")
+    is_post = bool(slug) and "/" not in slug and store.post(slug) is not None
+    if is_post or path == "/" or path.startswith(("/category/", "/page/")):
+        views.hit(path, str(data.get("r") or "")[:300], request.headers.get("user-agent", ""),
+                  request.client.host if request.client else "", request.url.hostname, is_post)
+    return Response(status_code=204)
 
 
 @app.post("/api/settings")

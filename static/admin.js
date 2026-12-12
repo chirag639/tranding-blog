@@ -22,6 +22,7 @@ $$(".tab").forEach(b => b.onclick = () => {
   $$(".tab").forEach(x => x.classList.toggle("active", x === b));
   $$(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + b.dataset.tab));
   if (b.dataset.tab === "live") setTimeout(drawWires, 50);
+  if (b.dataset.tab === "views") loadViews();
 });
 
 /* ---------------------------------------------------------------- agent office */
@@ -152,7 +153,7 @@ function renderStats(st) {
   $("#kToday").textContent = st.today; $("#kTodayCap").textContent = `लिमिट ${s.max_posts_per_day}/दिन`;
   $("#k24").textContent = st.last24; $("#kTotal").textContent = fmtInt(st.total);
   $("#kSpeed").textContent = st.per_hour + "/घंटा"; $("#kSpeedDay").textContent = `≈ ${st.per_day_est} पोस्ट/दिन`;
-  $("#kWords").textContent = fmtInt(st.words_avg);
+
   serverSkew = new Date(st.now).getTime() - Date.now();
   window._next = st.next_run_at; window._note = st.status_note;
   const max = Math.max(1, ...st.hours.map(h => h.count));
@@ -222,7 +223,7 @@ function renderPosts() {
   $("#postCount").textContent = `— ${fmtInt(OV.posts.length)}`;
   $("#posts").innerHTML = list.length ? list.map(p => `<div class="prow">
       <div><a href="${OV.base}/${p.slug}/" target="_blank">${esc(p.title)}</a><div class="m">${esc(OV.settings.categories[p.category] || p.category)} · ${esc(p.topic || "")}</div></div>
-      <span class="m">${dt(p.date)}</span><span class="m hide-m">${fmtInt(p.word_count)} शब्द</span><span class="m hide-m">${esc(p.provider || "")}</span>
+      <span class="m">${dt(p.date)}</span><span class="m hide-m">👀 ${fmtInt(VW?.per_post?.[p.slug]?.total || 0)} व्यूज़</span><span class="m hide-m">${esc(p.provider || "")}</span>
       <button class="del" title="हटाओ" data-slug="${esc(p.slug)}">🗑️</button></div>`).join("") : '<p class="muted">कोई पोस्ट नहीं।</p>';
   $$("#posts .del").forEach(b => b.onclick = async () => {
     if (!confirm("ये पोस्ट वेबसाइट से हमेशा के लिए हटानी है?")) return;
@@ -232,6 +233,48 @@ function renderPosts() {
     <span>✅ ${r.published.length} पोस्ट</span><span class="muted">${r.candidates} टॉपिक देखे · ${r.seconds}s${r.stopped ? " · रोका" : ""}</span></div>`).join("") || '<p class="muted">अभी कोई रन नहीं।</p>';
 }
 $("#postSearch").oninput = renderPosts;
+
+/* ---------------------------------------------------------------- views */
+let VW = null, topRange = "today", srcRange = "sources_today";
+function bars(el, rows, key, h = 170) {
+  const max = Math.max(1, ...rows.map(r => r[key]));
+  $(el).innerHTML = rows.map(r => `<div class="col" title="${esc(r.label)}: ${r[key]}"><span class="v">${r[key] || ""}</span>
+    <div class="b ${r[key] ? "" : "zero"}" style="height:${r[key] ? Math.max(6, r[key] / max * h) : 3}px"></div><span class="l">${esc(r.label)}</span></div>`).join("");
+}
+function renderViews() {
+  if (!VW) return;
+  $("#vOnline").textContent = VW.online; $("#vToday").textContent = fmtInt(VW.today.views);
+  const diff = VW.today.views - VW.yesterday;
+  $("#vYest").textContent = `कल: ${fmtInt(VW.yesterday)} (${diff >= 0 ? "▲" : "▼"} ${fmtInt(Math.abs(diff))})`;
+  $("#vVisitors").textContent = fmtInt(VW.today.visitors);
+  const tot = VW.today.mobile + VW.today.desktop;
+  $("#vDevice").textContent = tot ? `📱 ${Math.round(VW.today.mobile / tot * 100)}% मोबाइल` : "";
+  $("#vWeek").textContent = fmtInt(VW.week); $("#vMonth").textContent = fmtInt(VW.month); $("#vAll").textContent = fmtInt(VW.all_time);
+  $("#vOnlinePages").innerHTML = VW.online_pages.length ? VW.online_pages.map(p =>
+    `<div class="tl"><span class="st published">👀 ${p.n}</span><span class="t"><a href="${OV.base}${esc(p.path)}" target="_blank">${esc(p.title === "/" ? "होम पेज" : p.title)}</a></span></div>`).join("")
+    : '<p class="muted">अभी कोई ऑनलाइन नहीं।</p>';
+  bars("#vHours", VW.hours, "views");
+  bars("#vDays", VW.days, "views");
+  const top = VW.top[topRange] || [];
+  $("#vTop").innerHTML = top.length ? top.map((p, i) => `<div class="trow"><span class="rk">${i + 1}</span>
+    <a href="${OV.base}/${p.slug}/" target="_blank">${esc(p.title)}</a><b>${fmtInt(p.views)}</b></div>`).join("")
+    : '<p class="muted">अभी कोई व्यूज़ नहीं। लिंक शेयर करो या Google पर आने का इंतज़ार करो।</p>';
+  const src = VW[srcRange] || [], smax = Math.max(1, ...src.map(s => s.views));
+  $("#vSources").innerHTML = src.length ? src.map(s => `<div class="rad"><span class="n"></span><div><div>${esc(s.name)}</div>
+    <div class="bar" style="width:${Math.max(4, s.views / smax * 100)}%"></div></div><div class="tr">${fmtInt(s.views)}</div></div>`).join("")
+    : '<p class="muted">अभी कोई डेटा नहीं।</p>';
+}
+async function loadViews() {
+  try { VW = await api("/api/views"); } catch (e) { return; }
+  $("#kViews").textContent = fmtInt(VW.today.views);
+  $("#kOnline").textContent = `🟢 ${VW.online} अभी ऑनलाइन`;
+  if (OV) renderPosts();
+  renderViews();
+}
+$$("#topRange .chip").forEach(c => c.onclick = () => { topRange = c.dataset.r; $$("#topRange .chip").forEach(x => x.classList.toggle("on", x === c)); renderViews(); });
+$$("#srcRange .chip").forEach(c => c.onclick = () => { srcRange = c.dataset.r; $$("#srcRange .chip").forEach(x => x.classList.toggle("on", x === c)); renderViews(); });
+setInterval(() => { if ($("#view-views").classList.contains("active")) loadViews(); }, 15000);
+setInterval(() => { if (!$("#view-views").classList.contains("active")) loadViews(); }, 60000);
 
 function renderSystem() {
   const k = OV.keys, names = {gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom", pexels: "Pexels (ऑप्शनल)"};
@@ -304,5 +347,5 @@ $("#saveSite").onclick = () => save(SITE, {
   ads_txt_extra: $("#ads_txt_extra").value,
 }, "#savedSite");
 
-loadOverview().then(pollLive);
+loadOverview().then(() => { pollLive(); loadViews(); });
 setInterval(loadOverview, 30000);

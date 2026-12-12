@@ -215,3 +215,10 @@ textarea{resize:vertical}
 
 textarea.code{font:12.5px/1.5 ui-monospace,Consolas,monospace;color:#a7f3d0}
 .form-grid label textarea.code{min-height:96px}
+
+.chart.thin{gap:2px}.chart.thin .l{font-size:8.5px;writing-mode:vertical-rl;transform:rotate(180deg);height:34px}
+.toplist{display:flex;flex-direction:column;max-height:420px;overflow-y:auto}
+.trow{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:9px 2px;border-bottom:1px dashed #1f2a48;font-size:14px}
+.trow a{color:var(--txt);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trow a:hover{color:var(--cyan)}
+.trow .rk{color:var(--muted);font-weight:800;text-align:center}.trow b{color:var(--cyan);font-variant-numeric:tabular-nums}
+.tl .t a{color:var(--txt);text-decoration:none}
