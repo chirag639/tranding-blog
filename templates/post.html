@@ -17,7 +17,8 @@
     <span>🕒 <time datetime="{{ post.date }}">{{ post.date|date }}</time></span>
     <span>📖 {{ read_min }} मिनट</span>
   </div>
-  <img class="hero" src="{{ image }}" alt="{{ post.title }}" width="1200" height="630" fetchpriority="high">
+  {% if hero %}<div class="hero-photo">{{ hero|safe }}</div>
+  {% else %}<img class="hero" src="{{ image }}" alt="{{ post.title }}" width="1200" height="630" fetchpriority="high">{% endif %}
 
   {% if toc|length > 2 %}
   <details class="toc" open><summary>इस लेख में</summary>

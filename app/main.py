@@ -96,6 +96,7 @@ def api_overview(request: Request):
     posts = [{k: p.get(k) for k in ("slug", "title", "date", "word_count", "provider", "category", "traffic", "topic")}
              for p in store.posts()[:300]]
     keys = {name: bool(os.getenv(env)) for name, (env, _) in llm.PROVIDERS.items()}
+    keys["pexels"] = bool(os.getenv("PEXELS_API_KEY"))
     return {"settings": s, "agents": AGENTS, "posts": posts, "topics": store.recent("topics", 120),
             "runs": store.recent("runs", 60), "keys": keys, "storage": store.kind,
             "base": base_url(request, s), "cron_url": f"{base_url(request, s)}/cron?key={CRON_KEY}" if CRON_KEY else "",

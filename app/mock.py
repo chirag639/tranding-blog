@@ -23,6 +23,10 @@ def mock_article(prompt: str) -> str:
 {topic}, {topic} news, {topic} latest, {topic} kya hai
 @@CATEGORY@@
 news
+@@IMAGES@@
+city street rain | बारिश वाली सड़क
+newspaper on table | अख़बार
+crowd watching screen | लोग स्क्रीन देखते हुए
 @@EXCERPT@@
 {topic} आज गूगल पर ट्रेंड कर रहा है। जानिए पूरा मामला आसान भाषा में।
 @@BODY@@

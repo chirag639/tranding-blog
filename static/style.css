@@ -73,3 +73,10 @@ th{background:#f3f5fa}
 .copy{opacity:.7;font-size:13px}
 @media (max-width:900px){.layout{grid-template-columns:1fr}.side{position:static}.card.big{flex-direction:column}.card.big img{width:100%}}
 @media (max-width:600px){body{font-size:16.5px}.post{padding:16px 16px 22px;border-radius:0;margin:0 -16px;border-left:0;border-right:0}.post h1{font-size:26px}.content h2{font-size:22px}main{padding-top:14px}.hello h1{font-size:23px}}
+
+.photo{margin:6px 0 22px}
+.photo img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:#e9ecf3}
+.photo figcaption{font-size:13.5px;color:var(--muted);margin-top:6px;line-height:1.5}
+.photo figcaption span{display:block;font-size:12px;opacity:.85}
+.photo figcaption a{color:var(--muted)}
+.hero-photo .photo{margin-top:0}

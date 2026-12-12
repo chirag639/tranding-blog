@@ -38,6 +38,13 @@ def fake_get(url, **kw):
     time.sleep(float(os.getenv('MOCK_DELAY', '0.4')))
     if "trends.google.com" in url: return R(TRENDS)
     if "news.google.com" in url: return R(NEWS)
+    if "openverse.org" in url:
+        import json as _j, random as _r
+        q = kw.get("params", {}).get("q", "x")
+        return R(_j.dumps({"results": [{"id": f"ov{_r.randint(1, 10**9)}", "url": f"https://picsum.photos/seed/{q.replace(' ', '')}{i}/1600/900",
+            "thumbnail": f"https://picsum.photos/seed/{q.replace(' ', '')}{i}/800/450", "width": 1600, "height": 900, "creator": "Test Photographer",
+            "creator_url": "https://example.com", "license": "by", "license_version": "2.0", "source": "wikimedia",
+            "foreign_landing_url": "https://example.com/p"} for i in range(4)]}))
     if "wikipedia.org" in url:
         if "opensearch" in str(kw.get("params", {}).get("action","")): return R('["q",["Topic"],[],[]]')
         return R('{"title":"Topic","extract":"Background summary from encyclopedia."}')

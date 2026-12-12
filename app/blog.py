@@ -60,6 +60,30 @@ def inject_ads(body_html, s):
     return body_html
 
 
+def figure(img, eager=False):
+    if not img:
+        return ""
+    from html import escape as h
+    credit = h(img.get("credit") or img.get("source", ""))
+    if img.get("credit_url"):
+        credit = f'<a href="{h(img["credit_url"])}" rel="nofollow noopener" target="_blank">{credit}</a>'
+    lic = f' · {h(img["license"])}' if img.get("license") and img.get("source") != "Pexels" else ""
+    size = f' width="{img["width"]}" height="{img["height"]}"' if img.get("width") and img.get("height") else ""
+    return (f'<figure class="photo"><img src="{h(img["url"])}" alt="{h(img.get("alt", ""))}"{size} '
+            f'loading="{"eager" if eager else "lazy"}" decoding="async">'
+            f'<figcaption>{h(img.get("alt", ""))} <span>📷 {credit} / {h(img.get("source", ""))}{lic}</span></figcaption></figure>')
+
+
+def inject_photos(body_html, imgs):
+    """Put photo 2 before the 2nd <h2> and photo 3 before the 4th <h2> (and 4 before the 5th)."""
+    for img, nth in zip(imgs, (2, 4, 5)):
+        heads = [m.start() for m in re.finditer(r"<h2", body_html)]
+        if len(heads) >= nth:
+            i = heads[nth - 1]
+            body_html = body_html[:i] + figure(img) + body_html[i:]
+    return body_html
+
+
 def related(post, posts, n=6):
     tags = {t.lower() for t in post.get("tags", [])}
     scored = []
@@ -80,12 +104,14 @@ def ctx(s, base, posts):
 def render_post(s, base, posts, p):
     cat_name = s["categories"].get(p["category"], p["category"])
     body_html, toc = md_to_html(p["body"])
-    body_html = inject_ads(body_html, s)
-    url, image = f"{base}/{p['slug']}/", f"{base}/og/{p['slug']}.jpg"
+    imgs = p.get("images") or []
+    body_html = inject_ads(inject_photos(body_html, imgs[1:]), s)
+    url, card = f"{base}/{p['slug']}/", f"{base}/og/{p['slug']}.jpg"
+    image = imgs[0]["url"] if imgs else card
     publisher = {"@type": "Organization", "name": s["site_name"], "url": base + "/",
                  "logo": {"@type": "ImageObject", "url": f"{base}/logo.png", "width": 512, "height": 512}}
     ld = [{"@context": "https://schema.org", "@type": "NewsArticle", "headline": p["title"][:110],
-           "description": p["description"], "image": [image], "datePublished": p["date"],
+           "description": p["description"], "image": [i["url"] for i in imgs[:3]] + [card], "datePublished": p["date"],
            "dateModified": p.get("updated", p["date"]), "inLanguage": s["language"], "mainEntityOfPage": url,
            "keywords": ", ".join(p.get("tags", [])), "articleSection": cat_name,
            "author": {"@type": "Organization", "name": s["author"]["name"], "url": f"{base}/about/"},
@@ -101,6 +127,7 @@ def render_post(s, base, posts, p):
     return env.get_template("post.html").render(
         **ctx(s, base, posts), post=p, body_html=body_html, toc=list(toc), cat_name=cat_name, url=url, image=image,
         ld=ld, title=p["title"], description=p["description"], og_type="article",
+        hero=figure(imgs[0], eager=True) if imgs else "",
         ad_bottom=ad_unit(s, "in_article_bottom"), related=related(p, posts),
         read_min=max(2, round(p.get("word_count", 900) / 200)))
 

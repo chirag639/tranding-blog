@@ -30,6 +30,8 @@ FORMAT = """Output format (keep the @@ markers exactly, nothing before the first
 <5-8 related search phrases, comma separated>
 @@CATEGORY@@
 <exactly one of: {categories}>
+@@IMAGES@@
+<3 lines, each: english stock-photo search phrase (2-5 words, a generic scene/place/object that fits the article — NEVER a person's name, brand logo or team badge) | short alt text in the article language>
 @@EXCERPT@@
 <2 sentence summary>
 @@BODY@@
@@ -75,6 +77,14 @@ def parse(text: str) -> dict:
     faq = []
     for q, a in re.findall(r"Q:\s*(.+?)\s*\nA:\s*(.+?)(?=\nQ:|\Z)", parts.get("FAQ", ""), flags=re.S):
         faq.append({"q": q.strip(), "a": re.sub(r"\s+", " ", a).strip()})
+    images = []
+    for line in parts.get("IMAGES", "").splitlines():
+        line = line.strip().lstrip("-*0123456789. ").strip()
+        if not line:
+            continue
+        q, _, alt = line.partition("|")
+        if q.strip():
+            images.append([q.strip()[:60], alt.strip()[:120]])
     body = parts.get("BODY", "").strip()
     body = re.sub(r"^#\s+.*\n", "", body)  # drop a stray H1
     return {
@@ -87,6 +97,7 @@ def parse(text: str) -> dict:
         "excerpt": re.sub(r"\s+", " ", parts.get("EXCERPT", "")).strip(),
         "body": body,
         "faq": faq,
+        "image_queries": images[:4],
     }
 
 

@@ -1,7 +1,7 @@
 /* Agent HQ dashboard — live agents, feed, controls */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const COLORS = {scout: "#22d3ee", researcher: "#60a5fa", writer: "#f472b6", editor: "#fbbf24", publisher: "#34d399", indexer: "#a78bfa"};
+const COLORS = {scout: "#22d3ee", researcher: "#60a5fa", writer: "#f472b6", editor: "#fbbf24", photo: "#fb923c", publisher: "#34d399", indexer: "#a78bfa"};
 const STATUS_TXT = {idle: "आराम", working: "काम पर", done: "हो गया", error: "दिक्कत"};
 let OV = null, lastId = 0, LIVE = null, feedFilter = "all", serverSkew = 0, firstLive = true;
 
@@ -186,7 +186,7 @@ setInterval(updateStatus, 1000);
 /* ---------------------------------------------------------------- overview: forms, posts, system */
 const HOUR_OPTS = Array.from({length: 25}, (_, h) => `<option value="${h}">${String(h).padStart(2, "0")}:00</option>`);
 $("#active_from").innerHTML = HOUR_OPTS.slice(0, 24).join(""); $("#active_to").innerHTML = HOUR_OPTS.slice(1).join("");
-const CONTROL = ["posts_per_run", "interval_minutes", "max_posts_per_day", "active_from", "active_to", "min_words", "language", "llm_order"];
+const CONTROL = ["images_per_post", "posts_per_run", "interval_minutes", "max_posts_per_day", "active_from", "active_to", "min_words", "language", "llm_order"];
 const CA_KEYS = ["head", "body_end", "list_top", "in_article_top", "in_article_middle", "in_article_bottom", "sidebar"];
 const SITE = ["site_name", "site_tagline", "site_url", "contact_email", "adsense_client", "google_site_verification", "bing_site_verification", "ga_id", "indexnow_key"];
 
@@ -234,7 +234,7 @@ function renderPosts() {
 $("#postSearch").oninput = renderPosts;
 
 function renderSystem() {
-  const k = OV.keys, names = {gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom"};
+  const k = OV.keys, names = {gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom", pexels: "Pexels (फ़ोटो)"};
   $("#keys").innerHTML = "<span class='muted' style='font-size:13px'>AI keys (Render में डाली जाती हैं):</span>" +
     Object.entries(k).map(([n, ok]) => `<span class="key ${ok ? "yes" : ""}">${ok ? "✅" : "⚪"} ${names[n]}</span>`).join("");
   $("#system").innerHTML = `

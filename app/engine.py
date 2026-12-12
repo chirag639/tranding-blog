@@ -6,7 +6,7 @@ import uuid
 from collections import deque
 from datetime import datetime, timedelta
 
-from . import research, settings as settings_mod, writer
+from . import photos, research, settings as settings_mod, writer
 from .common import add_log_hook, log, norm_topic, now
 
 AGENTS = [
@@ -14,6 +14,7 @@ AGENTS = [
     {"key": "researcher", "name": "रिसर्चर", "icon": "🔎", "job": "न्यूज़, आर्टिकल, Wikipedia पढ़ता है"},
     {"key": "writer", "name": "राइटर", "icon": "✍️", "job": "AI से SEO ब्लॉग लिखता है"},
     {"key": "editor", "name": "एडिटर", "icon": "🧐", "job": "क्वालिटी चेक करता है"},
+    {"key": "photo", "name": "फ़ोटो एडिटर", "icon": "📸", "job": "पोस्ट के लिए फ्री फ़ोटो चुनता है"},
     {"key": "publisher", "name": "पब्लिशर", "icon": "🚀", "job": "वेबसाइट पर पोस्ट डालता है"},
     {"key": "indexer", "name": "SEO पिंगर", "icon": "📣", "job": "सर्च इंजन को नए पेज बताता है"},
 ]
@@ -209,7 +210,23 @@ class Engine:
                 self._cover(name, ts, "rejected")
                 continue
             self.emit("editor", f"✅ पास: {a['word_count']} शब्द, {len(a['faq'])} FAQ, AI: {a['provider']}", "ok")
-            self.flow("editor", "publisher", f"{a['word_count']} शब्द का लेख")
+            self.flow("editor", "photo", f"{a['word_count']} शब्द का लेख")
+
+            a["images"] = []
+            if s["images_per_post"] > 0:
+                self.work("photo", "फ्री फ़ोटो ढूँढ रहा है…")
+                queries = a.get("image_queries") or [[name, name]]
+                used = {img["id"] for p in self.store.posts()[:300] for img in (p.get("images") or [])}
+                try:
+                    a["images"] = photos.find_images(queries, s["images_per_post"], used)
+                except Exception as e:
+                    self.emit("photo", f"फ़ोटो नहीं मिली: {str(e)[:120]}", "warn")
+                if a["images"]:
+                    srcs = ", ".join(sorted({i["source"] for i in a["images"]}))
+                    self.emit("photo", f"✅ {len(a['images'])} फ़ोटो चुनी ({srcs})", "ok")
+                else:
+                    self.emit("photo", "फ़ोटो नहीं मिली — टाइटल वाली इमेज लगेगी", "warn")
+            self.flow("photo", "publisher", f"लेख + {len(a['images'])} फ़ोटो")
 
             self.work("publisher", "वेबसाइट पर पब्लिश कर रहा है…")
             a["slug"] = self._unique_slug(a["slug"])

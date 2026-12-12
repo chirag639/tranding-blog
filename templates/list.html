@@ -10,7 +10,7 @@
 <div class="grid">
 {% for p in posts %}
   <a class="card{% if loop.first and is_home %} big{% endif %}" href="{{ base }}/{{ p.slug }}/">
-    <img src="{{ base }}/og/{{ p.slug }}.jpg" alt="{{ p.title }}" width="1200" height="630" loading="{% if loop.index > 2 %}lazy{% else %}eager{% endif %}">
+    <img src="{% if p.images %}{{ p.images[0].thumb }}{% else %}{{ base }}/og/{{ p.slug }}.jpg{% endif %}" alt="{{ p.title }}" width="1200" height="630" loading="{% if loop.index > 2 %}lazy{% else %}eager{% endif %}">
     <div class="card-b">
       <span class="pill">{{ nav[p.category] or p.category }}</span>
       <h2>{{ p.title }}</h2>

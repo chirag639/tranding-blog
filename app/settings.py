@@ -12,6 +12,7 @@ DEFAULTS = {
     "topic_source": "trends_then_queue",   # trends_then_queue | queue_then_trends | queue_only
     "topic_queue": [],
     "min_words": 900,
+    "images_per_post": 3,
     "skip_topic_if_covered_within_days": 3,
     "language": "hi",
     "geo": "IN",
@@ -50,7 +51,7 @@ DEFAULTS = {
 }
 
 INT_FIELDS = {"posts_per_run": (1, 10), "interval_minutes": (10, 1440), "max_posts_per_day": (1, 200),
-              "active_from": (0, 23), "active_to": (1, 24), "min_words": (300, 3000),
+              "active_from": (0, 23), "active_to": (1, 24), "min_words": (300, 3000), "images_per_post": (0, 4),
               "skip_topic_if_covered_within_days": (1, 30), "posts_per_page": (5, 50)}
 
 
