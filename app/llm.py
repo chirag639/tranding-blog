@@ -3,8 +3,8 @@
 Set any of these as GitHub Secrets; the agent tries them in this order and moves
 to the next one if a provider fails or runs out of free quota:
 
-  GEMINI_API_KEY      (Google AI Studio - free tier)          model: GEMINI_MODEL
-  GROQ_API_KEY        (console.groq.com - free tier)          model: GROQ_MODEL
+  GEMINI_API_KEY      (Google AI Studio - free tier)          model: GEMINI_MODEL (optional)
+  GROQ_API_KEY        (console.groq.com - free tier)          model: GROQ_MODEL (optional)
   OPENROUTER_API_KEY  (openrouter.ai - has free models)       model: OPENROUTER_MODEL
   ANTHROPIC_API_KEY   (Claude API - paid, best quality)       model: ANTHROPIC_MODEL
   LLM_BASE_URL + LLM_API_KEY + LLM_MODEL  (any OpenAI-compatible API)
@@ -13,6 +13,7 @@ LLM_ORDER (optional) e.g. "anthropic,gemini,groq" changes the order.
 MOCK_LLM=1 uses a fake writer for offline testing.
 """
 import os
+import re
 import time
 
 import requests
@@ -26,73 +27,145 @@ class LLMError(Exception):
     pass
 
 
+_working = {}  # provider -> model that worked last time (skips dead models next run)
+
+# Preferred models, newest first. If all are gone, the agent asks the provider which models exist.
+CANDIDATES = {
+    "gemini": ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"],
+    "groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+    "openrouter": ["openai/gpt-oss-120b:free", "openai/gpt-oss-20b:free"],
+    "anthropic": ["claude-haiku-5-5", "claude-sonnet-5-5"],
+}
+ENV_MODEL = {"gemini": "GEMINI_MODEL", "groq": "GROQ_MODEL", "openrouter": "OPENROUTER_MODEL",
+             "anthropic": "ANTHROPIC_MODEL", "custom": "LLM_MODEL"}
+
+
+class ModelGone(LLMError):
+    """The model name does not exist (any more) — try the next model."""
+
+
+def _check(r):
+    if r.status_code == 200:
+        return
+    body = r.text[:300]
+    if r.status_code == 404 or (r.status_code == 400 and any(w in body.lower() for w in (
+            "not found", "decommissioned", "does not exist", "not supported", "no longer", "invalid model", "model_not_found"))):
+        raise ModelGone(f"{r.status_code}: {body}")
+    raise LLMError(f"{r.status_code}: {body}")
+
+
 def _openai_compatible(base_url, key, model, system, prompt, extra_headers=None):
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     headers.update(extra_headers or {})
     r = requests.post(f"{base_url.rstrip('/')}/chat/completions", headers=headers, timeout=TIMEOUT, json={
         "model": model,
         "temperature": 0.7,
-        "max_tokens": 8000,
+        "max_tokens": 16000,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
     })
-    if r.status_code != 200:
-        raise LLMError(f"{r.status_code}: {r.text[:300]}")
-    return r.json()["choices"][0]["message"]["content"]
+    _check(r)
+    return r.json()["choices"][0]["message"].get("content") or ""
 
 
-def _gemini(system, prompt):
-    key = os.environ["GEMINI_API_KEY"]
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+def _list_openai_models(base_url, key):
+    r = requests.get(f"{base_url.rstrip('/')}/models", headers={"Authorization": f"Bearer {key}"}, timeout=30)
+    r.raise_for_status()
+    return [m["id"] for m in r.json().get("data", [])]
+
+
+def _gemini_call(model, system, prompt):
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    r = requests.post(url, headers={"x-goog-api-key": key}, timeout=TIMEOUT, json={
+    r = requests.post(url, headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=TIMEOUT, json={
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 12000},
+        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 16000},
     })
-    if r.status_code != 200:
-        raise LLMError(f"{r.status_code}: {r.text[:300]}")
-    parts = r.json()["candidates"][0]["content"]["parts"]
+    _check(r)
+    cand = (r.json().get("candidates") or [{}])[0]
+    parts = (cand.get("content") or {}).get("parts", [])
     return "".join(p.get("text", "") for p in parts if not p.get("thought"))
 
 
-def _groq(system, prompt):
-    return _openai_compatible("https://api.groq.com/openai/v1", os.environ["GROQ_API_KEY"],
-                              os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"), system, prompt)
+def _gemini_discover():
+    r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
+                     headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, params={"pageSize": 200}, timeout=30)
+    r.raise_for_status()
+    names = [m["name"].split("/")[-1] for m in r.json().get("models", [])
+             if "generateContent" in m.get("supportedGenerationMethods", [])]
+    good = [n for n in names if "flash" in n and not any(x in n for x in ("image", "tts", "audio", "live", "embed", "preview", "exp"))]
+    return sorted(good, key=lambda n: ("lite" in n, [-int(x) for x in re.findall(r"\d+", n)][:2]))
 
 
-def _openrouter(system, prompt):
-    return _openai_compatible("https://openrouter.ai/api/v1", os.environ["OPENROUTER_API_KEY"],
-                              os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free"),
-                              system, prompt, {"X-Title": "Trending Blog Agent"})
+def _groq_call(model, system, prompt):
+    return _openai_compatible("https://api.groq.com/openai/v1", os.environ["GROQ_API_KEY"], model, system, prompt)
 
 
-def _custom(system, prompt):
-    return _openai_compatible(os.environ["LLM_BASE_URL"], os.environ["LLM_API_KEY"],
-                              os.environ["LLM_MODEL"], system, prompt)
+def _groq_discover():
+    ids = _list_openai_models("https://api.groq.com/openai/v1", os.environ["GROQ_API_KEY"])
+    bad = ("whisper", "tts", "guard", "embed", "vision", "orpheus", "prompt-guard", "compound")
+    return sorted([i for i in ids if not any(b in i for b in bad)], key=lambda i: ("120b" not in i, "gpt-oss" not in i, i))
 
 
-def _anthropic(system, prompt):
+def _openrouter_call(model, system, prompt):
+    return _openai_compatible("https://openrouter.ai/api/v1", os.environ["OPENROUTER_API_KEY"], model, system, prompt,
+                              {"X-Title": "Trending Blog Agent"})
+
+
+def _openrouter_discover():
+    ids = _list_openai_models("https://openrouter.ai/api/v1", os.environ["OPENROUTER_API_KEY"])
+    return [i for i in ids if i.endswith(":free")][:8]
+
+
+def _custom_call(model, system, prompt):
+    return _openai_compatible(os.environ["LLM_BASE_URL"], os.environ["LLM_API_KEY"], model, system, prompt)
+
+
+def _anthropic_call(model, system, prompt):
     r = requests.post("https://api.anthropic.com/v1/messages", timeout=TIMEOUT, headers={
         "x-api-key": os.environ["ANTHROPIC_API_KEY"],
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
-    }, json={
-        "model": os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5"),
-        "max_tokens": 8000,
-        "system": system,
-        "messages": [{"role": "user", "content": prompt}],
-    })
-    if r.status_code != 200:
-        raise LLMError(f"{r.status_code}: {r.text[:300]}")
+    }, json={"model": model, "max_tokens": 8000, "system": system, "messages": [{"role": "user", "content": prompt}]})
+    _check(r)
     return "".join(b.get("text", "") for b in r.json()["content"])
 
 
+def _with_models(provider, call, discover=None):
+    """Try the configured / last-working / preferred models; on 'model not found' move on, then auto-discover."""
+    def run(system, prompt):
+        tried = []
+        order = [os.getenv(ENV_MODEL[provider]), _working.get(provider)] + CANDIDATES.get(provider, [])
+        for phase in ("known", "discover"):
+            if phase == "discover":
+                if not discover:
+                    break
+                try:
+                    order = discover()
+                    log(f"  {provider}: उपलब्ध मॉडल खोजे — {', '.join(order[:4])}")
+                except Exception as e:
+                    log(f"  {provider}: मॉडल लिस्ट नहीं मिली ({str(e)[:80]})")
+                    break
+            for m in order:
+                if not m or m in tried:
+                    continue
+                tried.append(m)
+                try:
+                    text = call(m, system, prompt)
+                    _working[provider] = m
+                    log(f"  ✓ {provider} मॉडल: {m}")
+                    return text
+                except ModelGone:
+                    log(f"  {provider}: मॉडल '{m}' बंद है, अगला आज़मा रहा है…")
+        raise LLMError(f"{provider}: कोई चालू मॉडल नहीं मिला (आज़माए: {', '.join(tried[:6])})")
+    return run
+
+
 PROVIDERS = {
-    "gemini": ("GEMINI_API_KEY", _gemini),
-    "groq": ("GROQ_API_KEY", _groq),
-    "openrouter": ("OPENROUTER_API_KEY", _openrouter),
-    "anthropic": ("ANTHROPIC_API_KEY", _anthropic),
-    "custom": ("LLM_API_KEY", _custom),
+    "gemini": ("GEMINI_API_KEY", _with_models("gemini", _gemini_call, _gemini_discover)),
+    "groq": ("GROQ_API_KEY", _with_models("groq", _groq_call, _groq_discover)),
+    "openrouter": ("OPENROUTER_API_KEY", _with_models("openrouter", _openrouter_call, _openrouter_discover)),
+    "anthropic": ("ANTHROPIC_API_KEY", _with_models("anthropic", _anthropic_call)),
+    "custom": ("LLM_API_KEY", lambda system, prompt: _custom_call(os.environ["LLM_MODEL"], system, prompt)),
 }
 
 
@@ -124,7 +197,7 @@ def complete(system: str, prompt: str) -> tuple[str, str]:
             except Exception as e:
                 errors.append(f"{name}#{attempt + 1}: {e}")
                 log(f"  LLM {name} failed: {str(e)[:200]}")
-                if "429" in str(e) or "quota" in str(e).lower():
+                if "429" in str(e) or "quota" in str(e).lower() or "कोई चालू मॉडल" in str(e):
                     break  # out of quota -> next provider immediately
                 time.sleep(5)
     raise LLMError(" | ".join(errors))
