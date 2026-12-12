@@ -39,7 +39,8 @@ def md_to_html(body: str):
 def ad_unit(s, slot_key):
     client, slot = s.get("adsense_client"), (s.get("adsense_slots") or {}).get(slot_key)
     if not (client and slot):
-        return ""
+        custom = (s.get("custom_ads") or {}).get(slot_key, "").strip()
+        return f'<div class="ad">{custom}</div>' if custom else ""
     return (f'<div class="ad"><ins class="adsbygoogle" style="display:block;text-align:center" '
             f'data-ad-layout="in-article" data-ad-format="fluid" data-ad-client="{client}" data-ad-slot="{slot}"></ins>'
             f'<script>(adsbygoogle=window.adsbygoogle||[]).push({{}});</script></div>')

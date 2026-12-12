@@ -29,6 +29,7 @@
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ cfg.adsense_client }}" crossorigin="anonymous"></script>{% endif %}
 {% if ga_id %}<script async src="https://www.googletagmanager.com/gtag/js?id={{ ga_id }}"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','{{ ga_id }}');</script>{% endif %}
+{% if cfg.custom_ads and cfg.custom_ads.head %}{{ cfg.custom_ads.head|safe }}{% endif %}
 {% for item in ld %}<script type="application/ld+json">{{ item|tojson_ld|safe }}</script>
 {% endfor %}
 </head>
@@ -55,5 +56,6 @@
     <p class="copy">© {{ year }} {{ cfg.site_name }}</p>
   </div>
 </footer>
+{% if cfg.custom_ads and cfg.custom_ads.body_end %}{{ cfg.custom_ads.body_end|safe }}{% endif %}
 </body>
 </html>

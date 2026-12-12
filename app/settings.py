@@ -40,6 +40,9 @@ DEFAULTS = {
     # --- Ads & search
     "adsense_client": "",
     "adsense_slots": {"in_article_top": "", "in_article_middle": "", "in_article_bottom": ""},
+    "custom_ads": {"head": "", "body_end": "", "in_article_top": "", "in_article_middle": "",
+                   "in_article_bottom": "", "sidebar": "", "list_top": ""},
+    "ads_txt_extra": "",
     "ga_id": "",
     "google_site_verification": "",
     "bing_site_verification": "",
@@ -57,6 +60,7 @@ def load(store) -> dict:
     if os.getenv("SITE_URL") and not s.get("site_url"):
         s["site_url"] = os.environ["SITE_URL"]
     s["site_url"] = (s.get("site_url") or "").rstrip("/")
+    s["custom_ads"] = {**DEFAULTS["custom_ads"], **(s.get("custom_ads") or {})}
     return s
 
 
@@ -74,8 +78,12 @@ def update(store, changes: dict) -> dict:
             if isinstance(v, str):
                 sep = "\n" if k == "topic_queue" else ","
                 v = [x.strip() for x in v.replace("\n" if sep == "," else "\r", sep).split(sep) if x.strip()]
-        elif isinstance(DEFAULTS[k], dict) and not isinstance(v, dict):
-            continue
+        elif isinstance(DEFAULTS[k], dict):
+            if not isinstance(v, dict):
+                continue
+            v = {kk: str(vv) for kk, vv in v.items() if kk in DEFAULTS[k]}
+        elif k == "ads_txt_extra":
+            v = str(v).strip()
         elif isinstance(v, str):
             v = v.strip()
         cur[k] = v

@@ -231,10 +231,14 @@ def robots(request: Request):
 
 @app.get("/ads.txt", response_class=PlainTextResponse)
 def ads_txt():
-    c = S().get("adsense_client")
-    if not c:
+    s = S()
+    lines = []
+    if s.get("adsense_client"):
+        lines.append(f"google.com, {s['adsense_client'].replace('ca-', '')}, DIRECT, f08c47fec0942fa0")
+    lines += [l.strip() for l in (s.get("ads_txt_extra") or "").splitlines() if l.strip()]
+    if not lines:
         raise HTTPException(404)
-    return f"google.com, {c.replace('ca-', '')}, DIRECT, f08c47fec0942fa0\n"
+    return "\n".join(lines) + "\n"
 
 
 @app.get("/{name}.txt", response_class=PlainTextResponse)

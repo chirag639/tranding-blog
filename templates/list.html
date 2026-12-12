@@ -3,6 +3,8 @@
 {% if is_home %}<section class="hello"><h1>{{ cfg.site_name }}</h1><p>{{ cfg.site_tagline }}</p></section>
 {% else %}<h1 class="list-h">{{ heading }}{% if page > 1 %} — पेज {{ page }}{% endif %}</h1>{% endif %}
 
+{% if cfg.custom_ads and cfg.custom_ads.list_top %}<div class="ad">{{ cfg.custom_ads.list_top|safe }}</div>{% endif %}
+
 {% if not posts %}<p class="empty">अभी यहाँ कोई लेख नहीं है। जल्द ही नए लेख आएँगे।</p>{% endif %}
 
 <div class="grid">

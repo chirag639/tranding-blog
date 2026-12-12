@@ -211,3 +211,6 @@ textarea{resize:vertical}
   .agent .ava{width:60px;height:60px;font-size:30px}.agent.working .ava:after{transform-origin:0 36px}
   .form-grid{grid-template-columns:1fr}.feed{height:320px}
 }
+
+textarea.code{font:12.5px/1.5 ui-monospace,Consolas,monospace;color:#a7f3d0}
+.form-grid label textarea.code{min-height:96px}

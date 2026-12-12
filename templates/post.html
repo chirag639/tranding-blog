@@ -56,6 +56,7 @@
 </article>
 
 <aside class="side">
+  {% if cfg.custom_ads and cfg.custom_ads.sidebar %}<div class="ad">{{ cfg.custom_ads.sidebar|safe }}</div>{% endif %}
   {% if related %}
   <h3>ये भी पढ़ें</h3>
   <ul class="mini">{% for r in related %}<li><a href="{{ base }}/{{ r.slug }}/">{{ r.title }}</a></li>{% endfor %}</ul>

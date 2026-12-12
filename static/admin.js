@@ -187,6 +187,7 @@ setInterval(updateStatus, 1000);
 const HOUR_OPTS = Array.from({length: 25}, (_, h) => `<option value="${h}">${String(h).padStart(2, "0")}:00</option>`);
 $("#active_from").innerHTML = HOUR_OPTS.slice(0, 24).join(""); $("#active_to").innerHTML = HOUR_OPTS.slice(1).join("");
 const CONTROL = ["posts_per_run", "interval_minutes", "max_posts_per_day", "active_from", "active_to", "min_words", "language", "llm_order"];
+const CA_KEYS = ["head", "body_end", "list_top", "in_article_top", "in_article_middle", "in_article_bottom", "sidebar"];
 const SITE = ["site_name", "site_tagline", "site_url", "contact_email", "adsense_client", "google_site_verification", "bing_site_verification", "ga_id", "indexnow_key"];
 
 function fillForms(s) {
@@ -200,6 +201,8 @@ function fillForms(s) {
   $("#slot_top").value = s.adsense_slots?.in_article_top || ""; $("#slot_mid").value = s.adsense_slots?.in_article_middle || "";
   $("#slot_bot").value = s.adsense_slots?.in_article_bottom || "";
   $("#runPosts").value = s.posts_per_run;
+  CA_KEYS.forEach(k => { const el = $("#ca_" + k); if (el && document.activeElement !== el) el.value = s.custom_ads?.[k] || ""; });
+  if (document.activeElement !== $("#ads_txt_extra")) $("#ads_txt_extra").value = s.ads_txt_extra || "";
   schedSummary();
 }
 
@@ -297,6 +300,8 @@ $("#saveControl").onclick = () => save(CONTROL, {
 }, "#savedControl");
 $("#saveSite").onclick = () => save(SITE, {
   adsense_slots: {in_article_top: $("#slot_top").value.trim(), in_article_middle: $("#slot_mid").value.trim(), in_article_bottom: $("#slot_bot").value.trim()},
+  custom_ads: Object.fromEntries(CA_KEYS.map(k => [k, $("#ca_" + k).value])),
+  ads_txt_extra: $("#ads_txt_extra").value,
 }, "#savedSite");
 
 loadOverview().then(pollLive);
