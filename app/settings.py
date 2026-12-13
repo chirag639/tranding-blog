@@ -64,6 +64,11 @@ def load(store) -> dict:
         s["site_url"] = os.environ["SITE_URL"]
     s["site_url"] = (s.get("site_url") or "").rstrip("/")
     s["custom_ads"] = {**DEFAULTS["custom_ads"], **(s.get("custom_ads") or {})}
+    # Byline follows the site name unless a custom author name was saved
+    author = dict(DEFAULTS["author"], **(s.get("author") or {}))
+    if author.get("name") == DEFAULTS["author"]["name"] and s.get("site_name") != DEFAULTS["site_name"]:
+        author["name"] = f"{s['site_name']} डेस्क"
+    s["author"] = author
     return s
 
 
