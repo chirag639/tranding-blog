@@ -285,11 +285,6 @@ def _with_models(provider, call, discover=None):
                     return text
                 except ModelGone:
                     log(f"  {provider}: मॉडल '{m}' बंद है, अगला आज़मा रहा है…")
-                except LLMError as e:
-                    if not str(e)[:3] in ("500", "502", "503", "504"):
-                        raise
-                    log(f"  {provider}/{m}: सर्वर अभी व्यस्त ({str(e)[:3]}), अगला मॉडल आज़मा रहा है…")
-                    _cool[f"{provider}/{m}"] = time.time() + 300
                 except RateLimited as e:
                     if e.daily:
                         _cool[f"{provider}/{m}"] = time.time() + 3 * 3600
@@ -312,6 +307,11 @@ def _with_models(provider, call, discover=None):
                     _cool[f"{provider}/{m}"] = time.time() + min(e.wait, 3600) + 1
                     waits[m] = min(e.wait, 3600)
                     log(f"  ⏳ {provider}/{m}: लिमिट ({e.wait:.0f}s) — अगला मॉडल आज़मा रहा है…")
+                except LLMError as e:   # after RateLimited, which is a kind of LLMError
+                    if not str(e)[:3] in ("500", "502", "503", "504"):
+                        raise
+                    log(f"  {provider}/{m}: सर्वर अभी व्यस्त ({str(e)[:3]}), अगला मॉडल आज़मा रहा है…")
+                    _cool[f"{provider}/{m}"] = time.time() + 300
         # every model is only briefly limited -> wait for the first one and retry once
         short = {} if _NO_WAIT["on"] else {m: w for m, w in waits.items() if w <= 75}
         if short:
