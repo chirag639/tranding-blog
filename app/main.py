@@ -256,6 +256,9 @@ def og_default():
 
 @app.get("/logo.png")
 def logo():
+    brand = STATIC_DIR / "brand" / "logo.png"
+    if brand.exists():  # the real brand logo (Today News 24)
+        return FileResponse(brand, headers={"Cache-Control": "public, max-age=86400"})
     s = S()
 
     def mk(f):
