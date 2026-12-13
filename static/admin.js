@@ -230,15 +230,41 @@ function renderPosts() {
   $("#posts").innerHTML = list.length ? list.map(p => `<div class="prow">
       <div><a href="${OV.base}/${p.slug}/" target="_blank">${esc(p.title)}</a><div class="m">${p.lang ? `<b>${{en: "EN", hi: "हिं", hinglish: "Hinglish"}[p.lang] || p.lang}</b> · ` : ""}${esc(OV.settings.categories[p.category] || p.category)} · ${esc(p.topic || "")}</div>${shareLinks(p)}</div>
       <span class="m">${dt(p.date)}</span><span class="m hide-m">👀 ${fmtInt(VW?.per_post?.[p.slug]?.total || 0)} व्यूज़</span><span class="m hide-m">${esc(p.provider || "")}</span>
-      <button class="del" title="हटाओ" data-slug="${esc(p.slug)}">🗑️</button></div>`).join("") : '<p class="muted">कोई पोस्ट नहीं।</p>';
+      <span class="acts"><button class="ed" title="बदलो / छुपाओ" data-slug="${esc(p.slug)}">✏️</button><button class="del" title="हटाओ" data-slug="${esc(p.slug)}">🗑️</button></span></div>`).join("") : '<p class="muted">कोई पोस्ट नहीं।</p>';
   $$("#posts .del").forEach(b => b.onclick = async () => {
     if (!confirm("ये पोस्ट वेबसाइट से हमेशा के लिए हटानी है?")) return;
     await api("/api/posts/" + encodeURIComponent(b.dataset.slug), {method: "DELETE"}); toast("🗑️ पोस्ट हटाई गई"); loadOverview();
   });
+  $$("#posts .ed").forEach(b => b.onclick = () => editPost(b.dataset.slug));
   $("#runs").innerHTML = (OV.runs || []).map(r => `<div class="run"><time>${dt(r.at)}</time><span>${r.manual ? "👆 मैनुअल" : "⏰ ऑटो"}</span>
     <span>✅ ${r.published.length} पोस्ट</span><span class="muted">${r.candidates} टॉपिक देखे · ${r.seconds}s${r.stopped ? " · रोका" : ""}</span></div>`).join("") || '<p class="muted">अभी कोई रन नहीं।</p>';
 }
 $("#postSearch").oninput = renderPosts;
+
+/* edit a post by hand (wrong facts, bad title) or hide it from the website without deleting it */
+async function editPost(slug) {
+  const p = await api("/api/posts/" + encodeURIComponent(slug));
+  let d = $("#editDlg");
+  if (!d) {
+    d = document.createElement("dialog"); d.id = "editDlg"; d.className = "edit-dlg";
+    d.innerHTML = `<form method="dialog"><h3>✏️ पोस्ट बदलें</h3>
+      <label>टाइटल<input id="ed_title" maxlength="110"></label>
+      <label>छोटा विवरण (Google में दिखता है)<input id="ed_description" maxlength="170"></label>
+      <label>लेख (Markdown — ## से हेडिंग)<textarea id="ed_body" rows="18"></textarea></label>
+      <label class="chk"><input type="checkbox" id="ed_hidden"> वेबसाइट से छुपाओ (हटेगी नहीं, बाद में फिर दिखा सकते हैं)</label>
+      <div class="row"><button value="cancel" class="btn ghost">रद्द</button><button id="ed_save" value="save" class="btn">💾 सेव</button></div></form>`;
+    document.body.appendChild(d);
+  }
+  ["title", "description", "body"].forEach(k => $("#ed_" + k).value = p[k] || "");
+  $("#ed_hidden").checked = !!p.hidden;
+  $("#ed_save").onclick = async e => {
+    e.preventDefault();
+    const r = await api("/api/posts/" + encodeURIComponent(slug), {method: "PUT", body: JSON.stringify({
+      title: $("#ed_title").value, description: $("#ed_description").value, body: $("#ed_body").value, hidden: $("#ed_hidden").checked})});
+    d.close(); toast(r.changed && r.changed.length ? "✅ पोस्ट अपडेट हो गई" : "कुछ नहीं बदला"); loadOverview();
+  };
+  d.showModal();
+}
 
 /* ---------------------------------------------------------------- social sharing */
 const FIELD_LABEL = {bot_token: "Bot Token", chat_id: "चैनल (@username)", page_id: "Page ID", page_token: "Page Access Token",

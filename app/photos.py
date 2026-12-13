@@ -131,7 +131,7 @@ def _openverse(query, n):
         lic = f"CC {p.get('license', '').upper()} {p.get('license_version', '')}".strip()
         if (p.get("license") or "").lower() in ("cc0", "pdm"):
             lic = "Public Domain"
-        out.append({"url": p["url"], "thumb": p.get("thumbnail") or p["url"], "width": p.get("width"),
+        out.append({"url": p["url"], "thumb": p["url"], "width": p.get("width"),   # Openverse thumb proxy often fails on cards
                     "height": p.get("height"), "page": p.get("foreign_landing_url"),
                     "credit": p.get("creator") or p.get("source") or "Openverse",
                     "credit_url": p.get("creator_url") or p.get("foreign_landing_url"),

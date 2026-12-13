@@ -169,10 +169,13 @@ textarea{resize:vertical}
 
 /* ---------- posts */
 .posts{display:flex;flex-direction:column}
-.prow{display:grid;grid-template-columns:1fr 150px 80px 90px 40px;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);font-size:14px}
+.prow{display:grid;grid-template-columns:1fr 150px 80px 90px 64px;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);font-size:14px}
 .prow a{color:var(--txt);text-decoration:none;font-weight:700}.prow a:hover{color:var(--cyan)}
 .prow .m{color:var(--muted);font-size:12.5px}
-.prow .del{background:none;border:0;cursor:pointer;font-size:16px;opacity:.6}.prow .del:hover{opacity:1}
+.prow .del,.prow .ed{background:none;border:0;cursor:pointer;font-size:16px;opacity:.6}.prow .del:hover,.prow .ed:hover{opacity:1}.prow .acts{display:flex;gap:2px}
+.edit-dlg{width:min(860px,94vw);border:1px solid var(--line);border-radius:14px;padding:18px;background:#fff;color:#111}.edit-dlg::backdrop{background:rgba(0,0,0,.45)}
+.edit-dlg h3{margin:0 0 10px}.edit-dlg label{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}.edit-dlg input:not([type=checkbox]),.edit-dlg textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ccd;border-radius:8px;font:inherit;font-weight:400;margin-top:4px}
+.edit-dlg textarea{font-family:ui-monospace,monospace;font-size:13px;line-height:1.5}.edit-dlg .chk{display:flex;gap:8px;align-items:center;font-weight:400}.edit-dlg .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .runs{display:flex;flex-direction:column;gap:6px;font-size:13.5px}
 .run{display:flex;gap:12px;flex-wrap:wrap;border-bottom:1px dashed #1f2a48;padding-bottom:6px}
 .run time{color:var(--muted);min-width:130px}
@@ -202,7 +205,7 @@ textarea{resize:vertical}
 
 /* ---------- responsive */
 @media (max-width:1200px){.kpis{grid-template-columns:repeat(3,1fr)}}
-@media (max-width:900px){.grid2{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr 1fr}.prow{grid-template-columns:1fr 90px 36px}.prow .hide-m{display:none}}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr 1fr}.prow{grid-template-columns:1fr 90px 64px}.prow .hide-m{display:none}}
 @media (max-width:640px){
   .top{padding:10px 12px;gap:10px}.actions{width:100%}.runbox{flex:1}.runbox .btn{flex:1;justify-content:center}
   main{padding:10px 10px 60px}.tabs{padding:10px 10px 0}#alerts{padding:0 10px}

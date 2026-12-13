@@ -249,6 +249,51 @@ def api_stop(request: Request):
     return {"ok": True}
 
 
+@app.get("/api/posts/{slug}")
+def api_post_get(request: Request, slug: str):
+    authed(request)
+    p = store.post(slug)
+    if not p:
+        raise HTTPException(404)
+    return {k: p.get(k) for k in ("slug", "title", "description", "excerpt", "body", "hidden", "lang")}
+
+
+@app.put("/api/posts/{slug}")
+def api_post_edit(request: Request, slug: str, data: dict = Body(...)):
+    """Fix a post by hand (wrong facts, bad title) or hide it from the website without deleting it."""
+    authed(request)
+    p = store.post(slug)
+    if not p:
+        raise HTTPException(404)
+    p = dict(p)
+    changed = []
+    for k, n in (("title", 110), ("description", 170), ("excerpt", 600)):
+        if isinstance(data.get(k), str) and data[k].strip() and data[k].strip() != p.get(k):
+            p[k] = data[k].strip()[:n]
+            changed.append(k)
+    if isinstance(data.get("body"), str) and data["body"].strip() and data["body"] != p.get("body"):
+        from .common import word_count
+        p["body"] = data["body"].replace("\r\n", "\n").strip()
+        p["word_count"] = word_count(p["body"])
+        changed.append("body")
+    if "hidden" in data and bool(data["hidden"]) != bool(p.get("hidden")):
+        p["hidden"] = bool(data["hidden"])
+        changed.append("hidden")
+    if not changed:
+        return {"ok": True, "changed": []}
+    from datetime import datetime, timezone
+    p["edited_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    store.save_post(p)
+    if "title" in changed:
+        try:
+            (OG_DIR / f"{slug}.jpg").unlink(missing_ok=True)   # share card shows the title, so remake it
+        except OSError:
+            pass
+    what = "छुपाई गई" if p.get("hidden") and "hidden" in changed else "फिर से दिखने लगी" if "hidden" in changed else "बदली गई"
+    engine.emit("publisher", f"✏️ पोस्ट {what}: {p['title'][:70]}", "info")
+    return {"ok": True, "changed": changed}
+
+
 @app.delete("/api/posts/{slug}")
 def api_delete(request: Request, slug: str):
     authed(request)
@@ -324,19 +369,19 @@ def logo():
 @app.get("/sitemap.xml")
 def sitemap(request: Request):
     s = S()
-    return Response(blog.sitemap(s, base_url(request, s), store.posts()), media_type="application/xml")
+    return Response(blog.sitemap(s, base_url(request, s), store.public_posts()), media_type="application/xml")
 
 
 @app.get("/news-sitemap.xml")
 def news_sitemap(request: Request):
     s = S()
-    return Response(blog.news_sitemap(s, base_url(request, s), store.posts()), media_type="application/xml")
+    return Response(blog.news_sitemap(s, base_url(request, s), store.public_posts()), media_type="application/xml")
 
 
 @app.get("/feed.xml")
 def feed(request: Request):
     s = S()
-    return Response(blog.rss(s, base_url(request, s), store.posts()), media_type="application/rss+xml")
+    return Response(blog.rss(s, base_url(request, s), store.public_posts()), media_type="application/rss+xml")
 
 
 @app.get("/robots.txt", response_class=PlainTextResponse)
@@ -373,7 +418,7 @@ def html(content, code=200):
 @app.get("/page/{page}/", response_class=HTMLResponse)
 def home(request: Request, page: int = 1):
     s = S()
-    posts = store.posts()
+    posts = store.public_posts()
     out = blog.render_list(s, base_url(request, s), posts, posts, "/", page, "ताज़ा ट्रेंडिंग लेख", s["site_tagline"])
     return html(out) if out else not_found(request)
 
@@ -382,7 +427,7 @@ def home(request: Request, page: int = 1):
 @app.get("/latest/page/{page}/", response_class=HTMLResponse)
 def latest(request: Request, page: int = 1):
     s = S()
-    posts = store.posts()
+    posts = store.public_posts()
     out = blog.render_list(s, base_url(request, s), posts, posts, "/latest/", page, "सभी ताज़ा खबरें",
                            f"{s['site_name']} की सभी ताज़ा ट्रेंडिंग खबरें")
     return html(out) if out else not_found(request)
@@ -394,7 +439,7 @@ LANG_PAGES = {"hindi": ("hi", "हिंदी खबरें", "आज की 
 
 def lang_page(request: Request, lang: str, page: int = 1):
     s = S()
-    posts = store.posts()
+    posts = store.public_posts()
     code, heading, desc = LANG_PAGES[lang]
     items = [p for p in posts if (p.get("lang") or s.get("language", "hi")) == code]
     out = blog.render_list(s, base_url(request, s), posts, items, f"/{lang}/", page, heading,
@@ -417,7 +462,7 @@ def english_page(request: Request, page: int = 1):
 @app.get("/search/", response_class=HTMLResponse)
 def search(request: Request, q: str = ""):
     s = S()
-    posts = store.posts()
+    posts = store.public_posts()
     q = q.strip()[:80]
     words = [w for w in q.lower().split() if w]
     items = []
@@ -453,7 +498,7 @@ def category(request: Request, cat: str, page: int = 1):
     s = S()
     if cat not in s["categories"]:
         return not_found(request)
-    posts = store.posts()
+    posts = store.public_posts()
     name = s["categories"][cat]
     out = blog.render_list(s, base_url(request, s), posts, [p for p in posts if p["category"] == cat],
                            f"/category/{cat}/", page, name, f"{name} से जुड़ी सभी ट्रेंडिंग खबरें — {s['site_name']}")
@@ -463,9 +508,9 @@ def category(request: Request, cat: str, page: int = 1):
 @app.get("/{slug}/", response_class=HTMLResponse)
 def post_or_page(request: Request, slug: str):
     s = S()
-    posts = store.posts()
+    posts = store.public_posts()
     b = base_url(request, s)
-    p = store.post(slug)
+    p = store.public_post(slug)
     if p:
         return html(blog.render_post(s, b, posts, p))
     out = blog.render_page(s, b, posts, slug)
@@ -477,4 +522,4 @@ def not_found(request: Request, exc=None):
     if request.url.path.startswith(("/api/", "/admin", "/static/")):
         return JSONResponse({"detail": "not found"}, 404)
     s = S()
-    return HTMLResponse(blog.render_404(s, base_url(request, s), store.posts()), 404)
+    return HTMLResponse(blog.render_404(s, base_url(request, s), store.public_posts()), 404)

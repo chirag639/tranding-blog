@@ -197,6 +197,14 @@ class Store:
     def post(self, slug):
         return next((p for p in self.posts() if p["slug"] == slug), None)
 
+    def public_posts(self):
+        """Posts the website shows (the admin can hide a post without deleting it)."""
+        return [p for p in self.posts() if not p.get("hidden")]
+
+    def public_post(self, slug):
+        p = self.post(slug)
+        return p if p and not p.get("hidden") else None
+
     def save_post(self, post):
         self.b.save_post(post)
         with self._plock:
