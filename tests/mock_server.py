@@ -45,6 +45,17 @@ def fake_get(url, **kw):
             "thumbnail": f"https://picsum.photos/seed/{q.replace(' ', '')}{i}/800/450", "width": 1600, "height": 900, "creator": "Test Photographer",
             "creator_url": "https://example.com", "license": "by", "license_version": "2.0", "source": "wikimedia",
             "foreign_landing_url": "https://example.com/p"} for i in range(4)]}))
+    if "adsterratools.com" in url:
+        import json as _j, datetime as _dt
+        if kw.get("headers", {}).get("X-API-Key") != "testkey123":
+            return R('{"message":"Unauthorized"}', 401)
+        pr = kw.get("params", {})
+        if pr.get("group_by") == "placement":
+            return R(_j.dumps({"items": [{"placement": "Sidebar 160x600", "impression": 5200, "clicks": 12, "revenue": 1.84, "cpm": 0.35},
+                                         {"placement": "Native in-article", "impression": 3100, "clicks": 30, "revenue": 2.9, "cpm": 0.93}]}))
+        today = _dt.date.today()
+        return R(_j.dumps({"items": [{"date": (today - _dt.timedelta(days=i)).isoformat(), "impression": 800 + i * 37,
+                                      "clicks": 3, "revenue": round(0.4 + i * 0.03, 2), "cpm": 0.5} for i in range(10)]}))
     if "commons.wikimedia.org" in url:
         import json as _j
         pr = kw.get("params", {})

@@ -45,6 +45,7 @@ DEFAULTS = {
     "custom_ads": {"head": "", "body_end": "", "in_article_top": "", "in_article_middle": "",
                    "in_article_bottom": "", "sidebar": "", "list_top": ""},
     "ads_txt_extra": "",
+    "adsterra_api_key": "",
     "social": {},
     "ga_id": "",
     "google_site_verification": "",
@@ -81,6 +82,8 @@ def update(store, changes: dict) -> dict:
             v = [x for x in (v if isinstance(v, list) else str(v).split(",")) if x in ("en", "hi", "hinglish")] or ["hi"]
             cur[k] = v
             continue
+        if k == "adsterra_api_key" and isinstance(v, str) and v.strip().startswith("••••"):
+            continue  # masked value sent back by the dashboard = keep the saved key
         if k == "social":
             from .social import merge
             cur["social"] = merge(cur.get("social"), v)

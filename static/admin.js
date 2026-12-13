@@ -189,7 +189,7 @@ const HOUR_OPTS = Array.from({length: 25}, (_, h) => `<option value="${h}">${Str
 $("#active_from").innerHTML = HOUR_OPTS.slice(0, 24).join(""); $("#active_to").innerHTML = HOUR_OPTS.slice(1).join("");
 const CONTROL = ["images_per_post", "posts_per_run", "interval_minutes", "max_posts_per_day", "active_from", "active_to", "min_words", "llm_order"];
 const CA_KEYS = ["head", "body_end", "list_top", "in_article_top", "in_article_middle", "in_article_bottom", "sidebar"];
-const SITE = ["site_name", "site_tagline", "site_url", "contact_email", "adsense_client", "google_site_verification", "bing_site_verification", "ga_id", "indexnow_key"];
+const SITE = ["adsterra_api_key", "site_name", "site_tagline", "site_url", "contact_email", "adsense_client", "google_site_verification", "bing_site_verification", "ga_id", "indexnow_key"];
 
 function fillForms(s) {
   [...CONTROL, ...SITE].forEach(k => { const el = $("#" + k); if (el && document.activeElement !== el) el.value = s[k] ?? ""; });
@@ -329,7 +329,25 @@ function renderViews() {
     <div class="bar" style="width:${Math.max(4, s.views / smax * 100)}%"></div></div><div class="tr">${fmtInt(s.views)}</div></div>`).join("")
     : '<p class="muted">अभी कोई डेटा नहीं।</p>';
 }
+const usd = n => "$" + (n || 0).toFixed(n >= 100 ? 0 : 2);
+async function loadEarnings() {
+  let e;
+  try { e = await api("/api/earnings"); } catch (x) { return; }
+  const box = $("#earn");
+  if (!e.connected) { box.innerHTML = '<p class="muted">Adsterra API key नहीं डाली — 💰 साइट और ऐड्स → Adsterra सेक्शन में "Adsterra API key" डालें।</p>'; return; }
+  if (e.error) { box.innerHTML = `<p style="color:var(--red)">❌ ${esc(e.error)}</p>`; return; }
+  $("#eUpdated").textContent = `— अपडेट ${e.updated} (हर 10 मिनट)`;
+  box.innerHTML = `<div class="kpis">
+    <div class="kpi accent"><span>आज की कमाई</span><b>${usd(e.today.revenue)}</b><small>${fmtInt(e.today.impressions)} impressions</small></div>
+    <div class="kpi"><span>कल</span><b>${usd(e.yesterday.revenue)}</b><small>${fmtInt(e.yesterday.impressions)} impressions</small></div>
+    <div class="kpi"><span>पिछले 7 दिन</span><b>${usd(e.week.revenue)}</b><small>CPM ${usd(e.week.cpm)}</small></div>
+    <div class="kpi"><span>पिछले 30 दिन</span><b>${usd(e.month.revenue)}</b><small>≈ ₹${fmtInt(Math.round(e.month.revenue * 88))}</small></div>
+  </div><div class="chart thin" id="eDays"></div>
+  ${e.placements.length ? `<div class="toplist" style="margin-top:12px">${e.placements.map((p, i) => `<div class="trow"><span class="rk">${i + 1}</span><span>${esc(p.name)} <small class="muted">· ${fmtInt(p.impressions)} imp</small></span><b>${usd(p.revenue)}</b></div>`).join("")}</div>` : ""}`;
+  bars("#eDays", e.days.map(d => ({label: d.label, rev: Math.round(d.revenue * 100) / 100})), "rev");
+}
 async function loadViews() {
+  loadEarnings();
   try { VW = await api("/api/views"); } catch (e) { return; }
   $("#kViews").textContent = fmtInt(VW.today.views);
   $("#kOnline").textContent = `🟢 ${VW.online} अभी ऑनलाइन`;

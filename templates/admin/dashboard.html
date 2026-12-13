@@ -95,6 +95,10 @@
     <div class="kpi"><span>पिछले 30 दिन</span><b id="vMonth">0</b><small>व्यूज़</small></div>
     <div class="kpi"><span>पोस्ट पर कुल व्यूज़</span><b id="vAll">0</b><small>शुरू से अब तक</small></div>
   </div>
+  <div class="panel" id="earnPanel">
+    <div class="panel-h"><h2>💰 Adsterra कमाई <small id="eUpdated"></small></h2></div>
+    <div id="earn"><p class="muted">लोड हो रहा है…</p></div>
+  </div>
   <div class="panel">
     <div class="panel-h"><h2>🟢 अभी लोग क्या पढ़ रहे हैं</h2></div>
     <div id="vOnlinePages" class="topiclog"></div>
@@ -249,6 +253,7 @@
       <label>आर्टिकल के बीच में<textarea class="code" id="ca_in_article_middle" rows="4"></textarea></label>
       <label>आर्टिकल के नीचे<textarea class="code" id="ca_in_article_bottom" rows="4"></textarea></label>
       <label>साइडबार में (300×250 Banner)<textarea class="code" id="ca_sidebar" rows="4"></textarea></label>
+      <label>Adsterra API key (कमाई देखने के लिए — Adsterra → API → Generate token)<input id="adsterra_api_key" autocomplete="off" placeholder="32 अक्षर का token"></label>
       <label>ads.txt में जोड़ने वाली लाइनें (अगर नेटवर्क दे)<textarea class="code" id="ads_txt_extra" rows="4" placeholder="एक लाइन में एक"></textarea></label>
     </div>
   </div>

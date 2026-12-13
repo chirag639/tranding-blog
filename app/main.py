@@ -12,7 +12,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTe
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import blog, llm, settings as settings_mod, social
+from . import adsterra, blog, llm, settings as settings_mod, social
 from .common import STATIC_DIR, log
 from .engine import AGENTS, Engine
 from .images import make_og
@@ -122,7 +122,7 @@ def api_overview(request: Request):
              for p in store.posts()[:300]]
     keys = {name: bool(os.getenv(env)) for name, (env, _) in llm.PROVIDERS.items()}
     keys["pexels"] = bool(os.getenv("PEXELS_API_KEY"))
-    s = dict(s, social=social.masked(s.get("social")))
+    s = _public_settings(s)
     return {"settings": s, "agents": AGENTS, "channels": social.CHANNELS, "posts": posts, "topics": store.recent("topics", 120),
             "runs": store.recent("runs", 60), "keys": keys, "storage": store.kind,
             "base": base_url(request, s), "cron_url": f"{base_url(request, s)}/cron?key={CRON_KEY}" if CRON_KEY else "",
@@ -158,7 +158,22 @@ def api_settings(request: Request, data: dict = Body(...)):
     authed(request)
     s = settings_mod.update(store, data)
     engine.emit("scout", "⚙️ सेटिंग्स अपडेट हुईं", "info")
-    return {"ok": True, "settings": dict(s, social=social.masked(s.get("social")))}
+    return {"ok": True, "settings": _public_settings(s)}
+
+
+def _public_settings(s):
+    """Settings for the browser — secrets masked."""
+    k = s.get("adsterra_api_key") or ""
+    return dict(s, social=social.masked(s.get("social")), adsterra_api_key=("••••" + k[-4:]) if k else "")
+
+
+@app.get("/api/earnings")
+def api_earnings(request: Request):
+    authed(request)
+    try:
+        return adsterra.report(S())
+    except Exception as e:
+        return {"connected": True, "error": str(e)[:300]}
 
 
 @app.post("/api/llm/check")
