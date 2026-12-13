@@ -47,6 +47,28 @@ def S():
     return settings_mod.load(store)
 
 
+NO_REDIRECT = ("/cron", "/health", "/api/", "/admin", "/hit", "/static/")
+
+
+@app.middleware("http")
+async def to_main_domain(request: Request, call_next):
+    """Once a site URL is set (dashboard -> साइट URL), send visitors on any other host
+    (e.g. the old *.onrender.com address) to the main domain with a 301, so Google sees one site."""
+    if request.method in ("GET", "HEAD") and not request.url.path.startswith(NO_REDIRECT):
+        try:
+            site = (S().get("site_url") or "").rstrip("/")
+        except Exception:
+            site = ""
+        if site:
+            from urllib.parse import urlparse
+            want = (urlparse(site).hostname or "").lower()
+            host = (request.url.hostname or "").lower()
+            if want and host and host != want:
+                target = site + request.url.path + (("?" + request.url.query) if request.url.query else "")
+                return RedirectResponse(target, 301)
+    return await call_next(request)
+
+
 def base_url(request: Request, s):
     return s["site_url"] or str(request.base_url).rstrip("/")
 
