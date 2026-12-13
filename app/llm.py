@@ -22,7 +22,7 @@ import requests
 
 from .common import log
 
-TIMEOUT = 180
+TIMEOUT = 120
 
 
 class LLMError(Exception):
@@ -283,6 +283,11 @@ def _with_models(provider, call, discover=None):
                     return text
                 except ModelGone:
                     log(f"  {provider}: मॉडल '{m}' बंद है, अगला आज़मा रहा है…")
+                except LLMError as e:
+                    if not str(e)[:3] in ("500", "502", "503", "504"):
+                        raise
+                    log(f"  {provider}/{m}: सर्वर अभी व्यस्त ({str(e)[:3]}), अगला मॉडल आज़मा रहा है…")
+                    _cool[f"{provider}/{m}"] = time.time() + 300
                 except RateLimited as e:
                     if e.daily:
                         _cool[f"{provider}/{m}"] = time.time() + 3 * 3600
