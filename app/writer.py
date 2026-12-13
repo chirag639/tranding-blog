@@ -117,6 +117,8 @@ def parse(text: str) -> dict:
             images.append([q[:60], alt.strip()[:120]])
     body = parts.get("BODY", "").strip()
     body = re.sub(r"^#\s+.*\n", "", body)  # drop a stray H1
+    body = re.sub(r"^[ \t]*\**[ \t]*(opening paragraph|intro(duction)? paragraph)\s*:?\s*\**\s*:?[ \t]*", "", body,
+                  flags=re.I | re.M)      # a copied prompt label
     if len(re.findall(r"^##\s", body, flags=re.M)) < 3:
         # some models use ### or a bold line for section headings: turn them into ## sections
         body = re.sub(r"^###\s+", "## ", body, flags=re.M)

@@ -30,8 +30,14 @@ env.filters["date"] = fmt_date
 env.filters["tojson_ld"] = lambda d: json.dumps(d, ensure_ascii=False).replace("</", "<\\/")
 
 
+# words from our own writing prompt that a model sometimes copies into the article ("**Opening paragraph**")
+LABEL_LEAK = re.compile(r"^[ \t]*\**[ \t]*(opening paragraph|intro(duction)? paragraph|key takeaways? box)\s*:?\s*\**\s*:?[ \t]*",
+                        re.I | re.M)
+
+
 @lru_cache(maxsize=512)
 def md_to_html(body: str):
+    body = LABEL_LEAK.sub("", body)
     md = markdown.Markdown(extensions=["tables", "sane_lists", "toc", "attr_list"],
                            extension_configs={"toc": {"slugify": slugify_unicode, "toc_depth": "2"}})
     out = md.convert(body)
@@ -157,7 +163,10 @@ try:
 except OSError:
     ASSET_V = "1"
 STOP = {"vs", "ka", "ki", "ke", "ko", "se", "me", "mein", "hai", "kya", "kab", "the", "of", "in", "on", "and", "to", "news",
-        "latest", "today", "live", "update", "को", "का", "की", "के", "है", "में", "से", "क्या", "कब", "होने", "वाला", "वाली", "आज"}
+        "latest", "today", "live", "update", "को", "का", "की", "के", "है", "में", "से", "क्या", "कब", "होने", "वाला", "वाली", "आज",
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+        "december", "जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर",
+        "दिसंबर"}
 
 
 def set_live_trends(topics, at=""):
