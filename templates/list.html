@@ -5,7 +5,7 @@
 
 {% if cfg.custom_ads and cfg.custom_ads.list_top %}{{ ad_box(cfg.custom_ads.list_top)|safe }}{% endif %}
 
-{% if not posts %}<p class="empty">अभी यहाँ कोई लेख नहीं है। जल्द ही नए लेख आएँगे।</p>{% endif %}
+{% if not posts %}<p class="empty">{% if query is not none %}{% if query %}इस शब्द से कोई खबर नहीं मिली। कोई दूसरा शब्द आज़माएँ।{% else %}ऊपर के बॉक्स में शब्द लिखकर खबर खोजें।{% endif %}{% else %}अभी यहाँ कोई लेख नहीं है। जल्द ही नए लेख आएँगे।{% endif %}</p>{% endif %}
 
 <div class="grid">
 {% for p in posts %}
@@ -20,6 +20,16 @@
   </a>
 {% endfor %}
 </div>
+
+{% if is_home %}
+{% if popular %}<section class="block"><h2 class="block-h">सबसे ज़्यादा पढ़े गए</h2>
+<ol class="poplist">{% for r in popular %}<li><a href="{{ base }}/{{ r.slug }}/">{{ r.title }}</a></li>{% endfor %}</ol></section>{% endif %}
+{% for sec in sections %}
+<section class="block"><h2 class="block-h"><a href="{{ base }}/category/{{ sec.key }}/">{{ sec.name }}</a><a class="more" href="{{ base }}/category/{{ sec.key }}/">सभी देखें →</a></h2>
+<div class="row">{% for p in sec.posts %}<a class="tile" href="{{ base }}/{{ p.slug }}/"><img src="{% if p.images %}{{ p.images[0].thumb }}{% else %}{{ base }}/og/{{ p.slug }}.jpg{% endif %}" alt="{{ p.title }}" width="1200" height="630" loading="lazy" onerror="this.onerror=null;this.src='{{ base }}/og/{{ p.slug }}.jpg'"><span>{{ p.title }}</span></a>{% endfor %}</div></section>
+{% endfor %}
+<p class="all-news"><a href="{{ base }}/latest/">सभी ताज़ा खबरें देखें →</a></p>
+{% endif %}
 
 {% if pages > 1 %}
 <nav class="pager">

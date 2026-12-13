@@ -113,9 +113,44 @@ def related(post, posts, n=6):
     return [p for _, _, p in scored[:n]]
 
 
+POPULAR = {"slugs": []}   # filled by the app from view counters (most read this week)
+WEEKDAYS = ["सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार"]
+
+
+def set_popular(slugs):
+    POPULAR["slugs"] = list(slugs)
+
+
+def popular(posts, n=6):
+    by = {p["slug"]: p for p in posts[:600]}
+    out = [by[x] for x in POPULAR["slugs"] if x in by][:n]
+    return out
+
+
+def trending_tags(posts, n=8):
+    """Most used tags in the last day's posts (falls back to the newest posts)."""
+    cut = (now() - timedelta(hours=24)).isoformat()
+    recent = [p for p in posts[:200] if p.get("date", "") >= cut] or posts[:30]
+    count, label = {}, {}
+    for p in recent:
+        for t in p.get("tags", [])[:4]:
+            k = t.strip().lower()
+            if 2 < len(k) < 40:
+                count[k] = count.get(k, 0) + 1
+                label.setdefault(k, t.strip())
+    return [label[k] for k, _ in sorted(count.items(), key=lambda x: -x[1])[:n]]
+
+
+def today_label():
+    d = now()
+    return f"{WEEKDAYS[d.weekday()]}, {d.day} {MONTHS[d.month - 1]} {d.year}"
+
+
 def ctx(s, base, posts):
     return {"cfg": s, "base": base, "year": now().year, "nav": s["categories"], "ga_id": s.get("ga_id"),
-            "gsc": s.get("google_site_verification"), "bing": s.get("bing_site_verification"), "latest": posts[:6]}
+            "gsc": s.get("google_site_verification"), "bing": s.get("bing_site_verification"), "latest": posts[:6],
+            "ticker": posts[:8], "trending": trending_tags(posts), "popular": popular(posts),
+            "today": today_label()}
 
 
 LABELS = {
@@ -176,20 +211,36 @@ def render_post(s, base, posts, p):
         read_min=max(2, round(p.get("word_count", 900) / 200)))
 
 
-def render_list(s, base, posts, items, path, page, heading, desc):
+def home_sections(s, posts, shown, n=4):
+    """Home page blocks: the newest few stories of each category (not already in the top list)."""
+    seen = {p["slug"] for p in shown}
+    out = []
+    for key, name in s["categories"].items():
+        items = [p for p in posts[:400] if p["category"] == key and p["slug"] not in seen][:n]
+        if items:
+            out.append({"key": key, "name": name, "posts": items})
+    return out
+
+
+def render_list(s, base, posts, items, path, page, heading, desc, noindex=False, query=None):
     per = s["posts_per_page"]
     pages = max(1, -(-len(items) // per))
-    if page > pages:
+    if page > pages and not (query is not None and page == 1):
         return None
-    chunk = items[(page - 1) * per: page * per]
-    page_path = path if page == 1 else f"{path}page/{page}/"
     is_home = path == "/" and page == 1
+    chunk = items[(page - 1) * per: page * per]
+    if is_home:   # home: top stories + one block per category; the full list lives at /latest/
+        chunk, pages = items[:8], 1
+    page_path = path if page == 1 else f"{path}page/{page}/"
     return env.get_template("list.html").render(
         **ctx(s, base, posts), posts=chunk, heading=heading, title=s["site_name"] if is_home else heading,
         description=desc, url=base + page_path, page=page, pages=pages, path=path, og_type="website",
-        is_home=is_home, image=f"{base}/og-default.jpg",
+        is_home=is_home, image=f"{base}/og-default.jpg", noindex=noindex, query=query,
+        sections=home_sections(s, posts, chunk) if is_home else [],
         ld=[{"@context": "https://schema.org", "@type": "WebSite", "name": s["site_name"], "url": base + "/",
-             "inLanguage": s["language"]}] if path == "/" else [])
+             "inLanguage": s["language"],
+             "potentialAction": {"@type": "SearchAction", "target": base + "/search/?q={search_term_string}",
+                                 "query-input": "required name=search_term_string"}}] if path == "/" else [])
 
 
 def render_page(s, base, posts, slug):
@@ -214,6 +265,7 @@ def sitemap(s, base, posts):
     urls = [(base + "/", posts[0]["updated"] if posts else None)]
     urls += [(f"{base}/{p['slug']}/", p.get("updated", p["date"])) for p in posts]
     urls += [(f"{base}/category/{k}/", None) for k in s["categories"]]
+    urls += [(f"{base}/{k}/", None) for k in ("latest", "hindi", "english")]
     urls += [(f"{base}/{k}/", None) for k in static_pages(s)]
     out = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     out += [f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{lm}</lastmod>" if lm else "") + "</url>" for u, lm in urls]

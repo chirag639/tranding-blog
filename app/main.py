@@ -34,6 +34,7 @@ async def lifespan(_app):
     if os.getenv("DISABLE_SCHEDULER") != "1":
         threading.Thread(target=engine.scheduler_loop, daemon=True).start()
     threading.Thread(target=views.loop, daemon=True).start()
+    threading.Thread(target=popular_loop, daemon=True).start()
     log(f"App ready — storage: {store.kind}")
     yield
 
@@ -332,7 +333,7 @@ def feed(request: Request):
 @app.get("/robots.txt", response_class=PlainTextResponse)
 def robots(request: Request):
     b = base_url(request, S())
-    return f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: {b}/sitemap.xml\nSitemap: {b}/news-sitemap.xml\n"
+    return f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /search/\n\nSitemap: {b}/sitemap.xml\nSitemap: {b}/news-sitemap.xml\n"
 
 
 @app.get("/ads.txt", response_class=PlainTextResponse)
@@ -366,6 +367,75 @@ def home(request: Request, page: int = 1):
     posts = store.posts()
     out = blog.render_list(s, base_url(request, s), posts, posts, "/", page, "ताज़ा ट्रेंडिंग लेख", s["site_tagline"])
     return html(out) if out else not_found(request)
+
+
+@app.get("/latest/", response_class=HTMLResponse)
+@app.get("/latest/page/{page}/", response_class=HTMLResponse)
+def latest(request: Request, page: int = 1):
+    s = S()
+    posts = store.posts()
+    out = blog.render_list(s, base_url(request, s), posts, posts, "/latest/", page, "सभी ताज़ा खबरें",
+                           f"{s['site_name']} की सभी ताज़ा ट्रेंडिंग खबरें")
+    return html(out) if out else not_found(request)
+
+
+LANG_PAGES = {"hindi": ("hi", "हिंदी खबरें", "आज की ट्रेंडिंग खबरें हिंदी में"),
+              "english": ("en", "English News", "Today's trending news in English")}
+
+
+def lang_page(request: Request, lang: str, page: int = 1):
+    s = S()
+    posts = store.posts()
+    code, heading, desc = LANG_PAGES[lang]
+    items = [p for p in posts if (p.get("lang") or s.get("language", "hi")) == code]
+    out = blog.render_list(s, base_url(request, s), posts, items, f"/{lang}/", page, heading,
+                           f"{desc} — {s['site_name']}")
+    return html(out) if out else not_found(request)
+
+
+@app.get("/hindi/", response_class=HTMLResponse)
+@app.get("/hindi/page/{page}/", response_class=HTMLResponse)
+def hindi_page(request: Request, page: int = 1):
+    return lang_page(request, "hindi", page)
+
+
+@app.get("/english/", response_class=HTMLResponse)
+@app.get("/english/page/{page}/", response_class=HTMLResponse)
+def english_page(request: Request, page: int = 1):
+    return lang_page(request, "english", page)
+
+
+@app.get("/search/", response_class=HTMLResponse)
+def search(request: Request, q: str = ""):
+    s = S()
+    posts = store.posts()
+    q = q.strip()[:80]
+    words = [w for w in q.lower().split() if w]
+    items = []
+    if words:
+        for p in posts:
+            hay = " ".join([p["title"], p.get("description", ""), " ".join(p.get("tags", []))]).lower()
+            if all(w in hay for w in words):
+                items.append(p)
+    heading = f"“{q}” से जुड़ी खबरें" if q else "खबरें खोजें"
+    out = blog.render_list(s, base_url(request, s), posts, items[:60], "/search/", 1, heading,
+                           heading, noindex=True, query=q)
+    return HTMLResponse(out, headers={"Cache-Control": "public, max-age=60"})
+
+
+def refresh_popular():
+    try:
+        rep = views.report(store.posts())
+        blog.set_popular([r["slug"] for r in rep["top"]["week"]])
+    except Exception as e:
+        log(f"popular refresh failed: {e}")
+
+
+def popular_loop():
+    import time
+    while True:
+        refresh_popular()
+        time.sleep(600)
 
 
 @app.get("/category/{cat}/", response_class=HTMLResponse)

@@ -34,25 +34,28 @@
 {% endfor %}
 </head>
 <body>
+<div class="topline"><div class="wrap"><span>{{ today }}</span><span class="tl-links"><a href="{{ base }}/hindi/">हिंदी</a> · <a href="{{ base }}/english/">English</a></span></div></div>
 <header class="site-header">
   <div class="wrap bar">
-    <a class="brand" href="{{ base }}/"><img src="{{ base }}/logo.png" alt="" width="34" height="34"><span>{{ cfg.site_name }}</span></a>  </div>
+    <a class="brand" href="{{ base }}/"><img src="{{ base }}/logo.png" alt="" width="34" height="34"><span>{{ cfg.site_name }}</span></a>
+    <form class="search" action="{{ base }}/search/" method="get" role="search"><input type="search" name="q" value="{{ query or '' }}" placeholder="खबर खोजें…" aria-label="खबर खोजें" maxlength="80"><button type="submit" aria-label="खोजें">🔍</button></form>
+  </div>
   <nav class="cats"><div class="wrap">
-    {% for k, v in nav.items() %}<a href="{{ base }}/category/{{ k }}/">{{ v }}</a>{% endfor %}
+    <a href="{{ base }}/latest/">ताज़ा</a>{% for k, v in nav.items() %}<a href="{{ base }}/category/{{ k }}/">{{ v }}</a>{% endfor %}<a href="{{ base }}/english/">English</a>
   </div></nav>
 </header>
+{% if ticker %}<div class="ticker"><div class="wrap"><b>ब्रेकिंग</b><div class="tk-track"><div class="tk-move">{% for t in ticker %}<a href="{{ base }}/{{ t.slug }}/">{{ t.title }}</a>{% endfor %}</div></div></div></div>{% endif %}
+{% if trending %}<div class="trend wrap"><b>ट्रेंडिंग:</b>{% for t in trending %}<a href="{{ base }}/search/?q={{ t|urlencode }}">#{{ t }}</a>{% endfor %}</div>{% endif %}
 <main class="wrap">
 {% block content %}{% endblock %}
 </main>
 <footer class="site-footer">
   <div class="wrap">
-    <p class="f-brand">{{ cfg.site_name }}</p>
-    <p>{{ cfg.site_tagline }}</p>
-    <p class="f-links">
-      <a href="{{ base }}/about/">हमारे बारे में</a> · <a href="{{ base }}/contact/">संपर्क</a> ·
-      <a href="{{ base }}/privacy-policy/">प्राइवेसी पॉलिसी</a> · <a href="{{ base }}/disclaimer/">डिस्क्लेमर</a> ·
-      <a href="{{ base }}/terms/">नियम और शर्तें</a> · <a href="{{ base }}/feed.xml">RSS</a>
-    </p>
+    <div class="f-cols">
+      <div><p class="f-brand">{{ cfg.site_name }}</p><p>{{ cfg.site_tagline }}</p></div>
+      <div><p class="f-h">खबरें</p><p class="f-list"><a href="{{ base }}/latest/">ताज़ा खबरें</a>{% for k, v in nav.items() %}<a href="{{ base }}/category/{{ k }}/">{{ v }}</a>{% endfor %}<a href="{{ base }}/hindi/">हिंदी</a><a href="{{ base }}/english/">English</a></p></div>
+      <div><p class="f-h">जानकारी</p><p class="f-list"><a href="{{ base }}/about/">हमारे बारे में</a><a href="{{ base }}/contact/">संपर्क</a><a href="{{ base }}/editorial-policy/">एडिटोरियल पॉलिसी</a><a href="{{ base }}/privacy-policy/">प्राइवेसी पॉलिसी</a><a href="{{ base }}/disclaimer/">डिस्क्लेमर</a><a href="{{ base }}/terms/">नियम और शर्तें</a><a href="{{ base }}/feed.xml">RSS</a></p></div>
+    </div>
     <p class="copy">© {{ year }} {{ cfg.site_name }}</p>
   </div>
 </footer>

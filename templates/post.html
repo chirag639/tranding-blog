@@ -65,6 +65,8 @@
   <h3>{{ T.related }}</h3>
   <ul class="mini">{% for r in related %}<li><a href="{{ base }}/{{ r.slug }}/">{{ r.title }}</a></li>{% endfor %}</ul>
   {% endif %}
+  {% if popular %}<h3>{{ "Most read" if post.lang == "en" else "सबसे ज़्यादा पढ़े गए" }}</h3>
+  <ul class="mini">{% for r in popular if r.slug != post.slug %}{% if loop.index <= 5 %}<li><a href="{{ base }}/{{ r.slug }}/">{{ r.title }}</a></li>{% endif %}{% endfor %}</ul>{% endif %}
   <h3>{{ T.latest }}</h3>
   <ul class="mini">{% for r in latest if r.slug != post.slug %}<li><a href="{{ base }}/{{ r.slug }}/">{{ r.title }}</a></li>{% endfor %}</ul>
 </aside>
