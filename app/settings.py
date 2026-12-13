@@ -16,7 +16,7 @@ DEFAULTS = {
     "skip_topic_if_covered_within_days": 3,
     "language": "hi",
     "geo": "IN",
-    "llm_order": "gemini,groq,openrouter,anthropic,custom",
+    "llm_order": "xai,gemini,groq,openrouter,anthropic,custom",
     "blocked_keywords": [
         "death", "dies", "died", "dead", "murder", "killed", "rape", "suicide", "porn", "nude", "leaked video", "mms",
         "मौत", "निधन", "हत्या", "बलात्कार", "आत्महत्या", "मर्डर",

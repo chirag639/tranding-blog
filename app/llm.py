@@ -33,10 +33,11 @@ _working = {}  # provider -> model that worked last time (skips dead models next
 CANDIDATES = {
     "gemini": ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"],
     "groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+    "xai": ["grok-4-1-fast-non-reasoning", "grok-4-1-fast"],
     "openrouter": ["openai/gpt-oss-120b:free", "openai/gpt-oss-20b:free"],
     "anthropic": ["claude-haiku-5-5", "claude-sonnet-5-5"],
 }
-ENV_MODEL = {"gemini": "GEMINI_MODEL", "groq": "GROQ_MODEL", "openrouter": "OPENROUTER_MODEL",
+ENV_MODEL = {"xai": "XAI_MODEL", "gemini": "GEMINI_MODEL", "groq": "GROQ_MODEL", "openrouter": "OPENROUTER_MODEL",
              "anthropic": "ANTHROPIC_MODEL", "custom": "LLM_MODEL"}
 
 
@@ -106,6 +107,19 @@ def _groq_discover():
     return sorted([i for i in ids if not any(b in i for b in bad)], key=lambda i: ("120b" not in i, "gpt-oss" not in i, i))
 
 
+def _xai_call(model, system, prompt):
+    return _openai_compatible("https://api.x.ai/v1", os.environ["XAI_API_KEY"], model, system, prompt)
+
+
+def _xai_discover():
+    ids = _list_openai_models("https://api.x.ai/v1", os.environ["XAI_API_KEY"])
+    bad = ("image", "imagine", "vision", "video", "voice", "tts", "stt", "embed", "audio")
+    ids = [i for i in ids if i.startswith("grok") and not any(b in i for b in bad)]
+    # cheap + fast first, then newest version
+    return sorted(ids, key=lambda i: ("fast" not in i, "non-reasoning" not in i,
+                                      [-int(x) for x in re.findall(r"\d+", i)][:3]))
+
+
 def _openrouter_call(model, system, prompt):
     return _openai_compatible("https://openrouter.ai/api/v1", os.environ["OPENROUTER_API_KEY"], model, system, prompt,
                               {"X-Title": "Trending Blog Agent"})
@@ -161,6 +175,7 @@ def _with_models(provider, call, discover=None):
 
 
 PROVIDERS = {
+    "xai": ("XAI_API_KEY", _with_models("xai", _xai_call, _xai_discover)),
     "gemini": ("GEMINI_API_KEY", _with_models("gemini", _gemini_call, _gemini_discover)),
     "groq": ("GROQ_API_KEY", _with_models("groq", _groq_call, _groq_discover)),
     "openrouter": ("OPENROUTER_API_KEY", _with_models("openrouter", _openrouter_call, _openrouter_discover)),
@@ -172,8 +187,25 @@ PROVIDERS = {
 def available() -> list[str]:
     if os.getenv("MOCK_LLM") == "1":
         return ["mock"]
-    order = [p.strip() for p in os.getenv("LLM_ORDER", "gemini,groq,openrouter,anthropic,custom").split(",")]
-    return [p for p in order if p in PROVIDERS and os.getenv(PROVIDERS[p][0])]
+    order = [p.strip() for p in os.getenv("LLM_ORDER", "xai,gemini,groq,openrouter,anthropic,custom").split(",")]
+    # a provider whose key was added later but is missing from a saved order goes first
+    missing = [p for p in PROVIDERS if p not in order]
+    return [p for p in missing + order if p in PROVIDERS and os.getenv(PROVIDERS[p][0])]
+
+
+def check_all():
+    """Tiny test call to every configured provider — for the dashboard's 'AI चेक' button."""
+    out = {}
+    for name in available():
+        if name == "mock":
+            return {"mock": {"ok": True, "model": "mock"}}
+        try:
+            text = PROVIDERS[name][1]("Reply with one word.", "Say OK")
+            out[name] = {"ok": bool(text.strip()), "model": _working.get(name, os.getenv(ENV_MODEL.get(name, ""), "")),
+                         "reply": text.strip()[:40]}
+        except Exception as e:
+            out[name] = {"ok": False, "error": str(e)[:300]}
+    return out
 
 
 def complete(system: str, prompt: str) -> tuple[str, str]:

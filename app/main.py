@@ -139,6 +139,20 @@ def api_settings(request: Request, data: dict = Body(...)):
     return {"ok": True, "settings": dict(s, social=social.masked(s.get("social")))}
 
 
+@app.post("/api/llm/check")
+def api_llm_check(request: Request):
+    """Test every configured AI key right now and report which one works."""
+    authed(request)
+    os.environ["LLM_ORDER"] = S()["llm_order"]
+    res = llm.check_all()
+    if not res:
+        return {"ok": False, "error": "कोई AI key नहीं मिली — Render → Environment में XAI_API_KEY / GEMINI_API_KEY / GROQ_API_KEY डालें"}
+    for name, r in res.items():
+        engine.emit("writer", f"🧪 AI चेक {name}: " + (f"✅ चल रहा है ({r.get('model')})" if r["ok"] else f"❌ {r['error'][:160]}"),
+                    "ok" if r["ok"] else "warn")
+    return {"ok": True, "results": res}
+
+
 @app.post("/api/social/test")
 def api_social_test(request: Request, data: dict = Body(...)):
     """Share the newest post to one channel right now (to check the keys work)."""

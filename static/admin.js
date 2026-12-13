@@ -339,7 +339,7 @@ setInterval(() => { if ($("#view-views").classList.contains("active")) loadViews
 setInterval(() => { if (!$("#view-views").classList.contains("active")) loadViews(); }, 60000);
 
 function renderSystem() {
-  const k = OV.keys, names = {gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom", pexels: "Pexels (ऑप्शनल)"};
+  const k = OV.keys, names = {xai: "Grok (xAI)", gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom", pexels: "Pexels (ऑप्शनल)"};
   $("#keys").innerHTML = "<span class='muted' style='font-size:13px'>AI keys (Render में डाली जाती हैं):</span>" +
     Object.entries(k).map(([n, ok]) => `<span class="key ${ok ? "yes" : ""}">${ok ? "✅" : "⚪"} ${names[n]}</span>`).join("");
   $("#system").innerHTML = `
@@ -393,6 +393,15 @@ $("#runNow").onclick = async () => {
   $$(".tab")[0].click();
 };
 $("#stopBtn").onclick = async () => { await api("/api/stop", {method: "POST"}); toast("⏹ रोक रहा है…"); };
+$("#aiCheck").onclick = async () => {
+  const b = $("#aiCheck"); b.disabled = true; b.textContent = "⏳ चेक कर रहा है… (30 सेकंड तक)";
+  try {
+    const r = await api("/api/llm/check", {method: "POST"});
+    $("#aiCheckOut").innerHTML = r.ok ? Object.entries(r.results).map(([n, x]) => `<div class="tl"><span class="st ${x.ok ? "published" : "failed"}">${x.ok ? "✅ चल रहा" : "❌ फेल"}</span>
+      <span class="t"><b>${esc(n)}</b> ${x.ok ? "· मॉडल: " + esc(x.model || "") : ""}</span><span class="why" title="${esc(x.error || "")}">${esc((x.error || "").slice(0, 140))}</span></div>`).join("")
+      : `<p class="err" style="color:var(--red)">${esc(r.error)}</p>`;
+  } finally { b.disabled = false; b.textContent = "🧪 AI चेक करो — कौन सी key चल रही है"; }
+};
 $("#genKey").onclick = () => { $("#indexnow_key").value = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""); };
 
 async function save(fields, extra, flag) {
