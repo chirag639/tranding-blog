@@ -153,7 +153,7 @@ class Engine:
 
     def _run_guarded(self, manual, posts):
         try:
-            if not self.store.try_lock(INSTANCE, 1800):
+            if not self.store.try_lock(INSTANCE, 900):   # a run takes a few minutes; a crashed one frees it in 15
                 log("another instance is running the agent — skipping")
                 return
             try:

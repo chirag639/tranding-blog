@@ -34,7 +34,9 @@ _working = {}  # provider -> model that worked last time (skips dead models next
 # Preferred models, newest first. If all are gone, the agent asks the provider which models exist.
 CANDIDATES = {
     "gemini": ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"],
-    "groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
+    # Only gpt-oss-120b writes full-length articles on Groq's free tier: qwen allows 1,000 output tokens/minute
+    # and gpt-oss-20b stops at ~450 words, so trying them only burned the minute's quota.
+    "groq": ["openai/gpt-oss-120b"],
     "mistral": ["mistral-medium-latest", "mistral-small-latest"],
     "cerebras": ["gpt-oss-120b", "qwen-3.8-27b"],
     "xai": ["grok-4-1-fast-non-reasoning", "grok-4-1-fast"],
@@ -339,7 +341,7 @@ def _shrink(prompt):
 PROVIDERS = {
     "xai": ("XAI_API_KEY", _with_models("xai", _xai_call, _xai_discover)),
     "gemini": ("GEMINI_API_KEY", _with_models("gemini", _gemini_call, _gemini_discover)),
-    "groq": ("GROQ_API_KEY", _with_models("groq", _groq_call, _groq_discover)),
+    "groq": ("GROQ_API_KEY", _with_models("groq", _groq_call)),
     "mistral": ("MISTRAL_API_KEY", _with_models("mistral", _mistral_call)),
     "cerebras": ("CEREBRAS_API_KEY", _with_models("cerebras", _cerebras_call)),
     "openrouter": ("OPENROUTER_API_KEY", _with_models("openrouter", _openrouter_call, _openrouter_discover)),
