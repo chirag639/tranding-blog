@@ -5,23 +5,26 @@
 <meta property="article:section" content="{{ cat_name }}">
 {% for t in post.tags %}<meta property="article:tag" content="{{ t }}">{% endfor %}
 <link rel="preload" as="image" href="{{ image }}">
+{% for l in langs %}<link rel="alternate" hreflang="{{ l.hreflang }}" href="{{ base }}/{{ l.slug }}/">
+{% endfor %}{% if langs %}<link rel="alternate" hreflang="x-default" href="{{ base }}/{{ langs[0].slug }}/">{% endif %}
 {% endblock %}
 {% block content %}
 <div class="layout">
 <article class="post">
-  <nav class="crumbs"><a href="{{ base }}/">होम</a> › <a href="{{ base }}/category/{{ post.category }}/">{{ cat_name }}</a></nav>
+  <nav class="crumbs"><a href="{{ base }}/">{{ T.home }}</a> › <a href="{{ base }}/category/{{ post.category }}/">{{ cat_name }}</a></nav>
+  {% if switch|length > 1 %}<div class="langs">{% for l in switch %}{% if l.slug == post.slug %}<b>{{ l.label }}</b>{% else %}<a href="{{ base }}/{{ l.slug }}/" hreflang="{{ l.hreflang }}">{{ l.label }}</a>{% endif %}{% endfor %}</div>{% endif %}
   <h1>{{ post.title }}</h1>
   <p class="lede">{{ post.excerpt }}</p>
   <div class="meta">
     <span>✍️ <a href="{{ base }}/about/">{{ cfg.author.name }}</a></span>
-    <span>🕒 <time datetime="{{ post.date }}">{{ post.date|date }}</time></span>
-    <span>📖 {{ read_min }} मिनट</span>
+    <span>🕒 <time datetime="{{ post.date }}">{{ post.date|date(post.lang) }}</time></span>
+    <span>📖 {{ read_min }} {{ T.min }}</span>
   </div>
   {% if hero %}<div class="hero-photo">{{ hero|safe }}</div>
   {% else %}<img class="hero" src="{{ image }}" alt="{{ post.title }}" width="1200" height="630" fetchpriority="high">{% endif %}
 
   {% if toc|length > 2 %}
-  <details class="toc" open><summary>इस लेख में</summary>
+  <details class="toc" open><summary>{{ T.toc }}</summary>
     <ol>{% for id, name in toc %}<li><a href="#{{ id }}">{{ name }}</a></li>{% endfor %}</ol>
   </details>
   {% endif %}
@@ -30,7 +33,7 @@
 
   {% if post.faq %}
   <section class="faq">
-    <h2>अक्सर पूछे जाने वाले सवाल (FAQ)</h2>
+    <h2>{{ T.faq }}</h2>
     {% for f in post.faq %}
     <details{% if loop.first %} open{% endif %}><summary>{{ f.q }}</summary><p>{{ f.a }}</p></details>
     {% endfor %}
@@ -41,7 +44,7 @@
 
   {% if post.sources %}
   <section class="sources">
-    <h2>सोर्स और आगे पढ़ें</h2>
+    <h2>{{ T.sources }}</h2>
     <ul>{% for s in post.sources %}<li><a href="{{ s.url }}" rel="nofollow noopener" target="_blank">{{ s.title }}</a>{% if s.source %} — {{ s.source }}{% endif %}</li>{% endfor %}</ul>
   </section>
   {% endif %}
@@ -49,7 +52,7 @@
   {% if post.tags %}<p class="tags">{% for t in post.tags %}<span>#{{ t }}</span>{% endfor %}</p>{% endif %}
 
   <div class="share">
-    शेयर करें:
+    {{ T.share }}:
     <a href="https://wa.me/?text={{ (post.title ~ ' ' ~ url)|urlencode }}" target="_blank" rel="noopener">WhatsApp</a>
     <a href="https://www.facebook.com/sharer/sharer.php?u={{ url|urlencode }}" target="_blank" rel="noopener">Facebook</a>
     <a href="https://twitter.com/intent/tweet?url={{ url|urlencode }}&text={{ post.title|urlencode }}" target="_blank" rel="noopener">X</a>
@@ -59,10 +62,10 @@
 <aside class="side">
   {% if cfg.custom_ads and cfg.custom_ads.sidebar %}<div class="ad">{{ cfg.custom_ads.sidebar|safe }}</div>{% endif %}
   {% if related %}
-  <h3>ये भी पढ़ें</h3>
+  <h3>{{ T.related }}</h3>
   <ul class="mini">{% for r in related %}<li><a href="{{ base }}/{{ r.slug }}/">{{ r.title }}</a></li>{% endfor %}</ul>
   {% endif %}
-  <h3>ताज़ा लेख</h3>
+  <h3>{{ T.latest }}</h3>
   <ul class="mini">{% for r in latest if r.slug != post.slug %}<li><a href="{{ base }}/{{ r.slug }}/">{{ r.title }}</a></li>{% endfor %}</ul>
 </aside>
 </div>

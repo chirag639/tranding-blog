@@ -12,7 +12,7 @@
   <a class="card{% if loop.first and is_home %} big{% endif %}" href="{{ base }}/{{ p.slug }}/">
     <img src="{% if p.images %}{{ p.images[0].thumb }}{% else %}{{ base }}/og/{{ p.slug }}.jpg{% endif %}" alt="{{ p.title }}" width="1200" height="630" loading="{% if loop.index > 2 %}lazy{% else %}eager{% endif %}">
     <div class="card-b">
-      <span class="pill">{{ nav[p.category] or p.category }}</span>
+      <span class="pill">{{ nav[p.category] or p.category }}</span>{% if p.lang == "en" %}<span class="pill lang">English</span>{% elif p.lang == "hinglish" %}<span class="pill lang">Hinglish</span>{% endif %}
       <h2>{{ p.title }}</h2>
       <p>{{ p.excerpt or p.description }}</p>
       <time datetime="{{ p.date }}">{{ p.date|date }}</time>

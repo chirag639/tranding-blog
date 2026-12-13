@@ -17,8 +17,10 @@ env = Environment(loader=FileSystemLoader(TEMPLATES_DIR), autoescape=select_auto
 MONTHS = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"]
 
 
-def fmt_date(iso):
+def fmt_date(iso, lang="hi"):
     d = datetime.fromisoformat(iso)
+    if lang in ("en", "hinglish"):
+        return f"{d.day} {d:%b %Y}, {d:%I:%M %p}"
     return f"{d.day} {MONTHS[d.month - 1]} {d.year}, {d:%I:%M %p}"
 
 
@@ -88,9 +90,10 @@ def related(post, posts, n=6):
     tags = {t.lower() for t in post.get("tags", [])}
     scored = []
     for p in posts[:400]:
-        if p["slug"] == post["slug"]:
+        if p["slug"] == post["slug"] or (post.get("group") and p.get("group") == post.get("group")):
             continue
-        sc = len(tags & {t.lower() for t in p.get("tags", [])}) * 3 + (2 if p["category"] == post["category"] else 0)
+        sc = (len(tags & {t.lower() for t in p.get("tags", [])}) * 3 + (2 if p["category"] == post["category"] else 0)
+              + (3 if p.get("lang") == post.get("lang") else 0))
         scored.append((sc, p["date"], p))
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
     return [p for _, _, p in scored[:n]]
@@ -99,6 +102,30 @@ def related(post, posts, n=6):
 def ctx(s, base, posts):
     return {"cfg": s, "base": base, "year": now().year, "nav": s["categories"], "ga_id": s.get("ga_id"),
             "gsc": s.get("google_site_verification"), "bing": s.get("bing_site_verification"), "latest": posts[:6]}
+
+
+LABELS = {
+    "hi": {"home": "होम", "min": "मिनट", "toc": "इस लेख में", "faq": "अक्सर पूछे जाने वाले सवाल (FAQ)",
+           "sources": "सोर्स और आगे पढ़ें", "share": "शेयर करें", "related": "ये भी पढ़ें", "latest": "ताज़ा लेख"},
+    "en": {"home": "Home", "min": "min read", "toc": "In this article", "faq": "Frequently asked questions",
+           "sources": "Sources & further reading", "share": "Share", "related": "Read also", "latest": "Latest"},
+    "hinglish": {"home": "Home", "min": "min", "toc": "Is article mein", "faq": "Aksar puchhe jaane wale sawal (FAQ)",
+                 "sources": "Sources aur aage padhein", "share": "Share karein", "related": "Ye bhi padhein", "latest": "Taaza articles"},
+}
+LANG_META = {"en": ("en", "English", "en"), "hi": ("hi", "हिंदी", "hi"), "hinglish": ("hi-Latn", "Hinglish", None)}
+
+
+def language_links(p, posts_by_slug):
+    """Other language versions of the same story (for the switcher + hreflang)."""
+    out, hreflangs = [], []
+    for lang in ("en", "hi", "hinglish"):
+        slug = (p.get("alternates") or {}).get(lang)
+        if slug and (slug == p["slug"] or slug in posts_by_slug):
+            html_lang, label, hl = LANG_META[lang]
+            out.append({"slug": slug, "label": label, "hreflang": html_lang})
+            if hl:
+                hreflangs.append({"slug": slug, "hreflang": hl})
+    return out, (hreflangs if len(hreflangs) > 1 else [])
 
 
 def render_post(s, base, posts, p):
@@ -112,7 +139,7 @@ def render_post(s, base, posts, p):
                  "logo": {"@type": "ImageObject", "url": f"{base}/logo.png", "width": 512, "height": 512}}
     ld = [{"@context": "https://schema.org", "@type": "NewsArticle", "headline": p["title"][:110],
            "description": p["description"], "image": [i["url"] for i in imgs[:3]] + [card], "datePublished": p["date"],
-           "dateModified": p.get("updated", p["date"]), "inLanguage": s["language"], "mainEntityOfPage": url,
+           "dateModified": p.get("updated", p["date"]), "inLanguage": LANG_META.get(p.get("lang") or s["language"], (s["language"],))[0], "mainEntityOfPage": url,
            "keywords": ", ".join(p.get("tags", [])), "articleSection": cat_name,
            "author": {"@type": "Organization", "name": s["author"]["name"], "url": f"{base}/about/"},
            "publisher": publisher},
@@ -124,7 +151,10 @@ def render_post(s, base, posts, p):
         ld.append({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
             {"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}}
             for f in p["faq"]]})
+    lang = p.get("lang") or s.get("language", "hi")
+    switch, hl = language_links(p, {x["slug"]: x for x in posts[:600]})
     return env.get_template("post.html").render(
+        T=LABELS.get(lang, LABELS["hi"]), page_lang=LANG_META.get(lang, (lang,))[0], switch=switch, langs=hl,
         **ctx(s, base, posts), post=p, body_html=body_html, toc=list(toc), cat_name=cat_name, url=url, image=image,
         ld=ld, title=p["title"], description=p["description"], og_type="article",
         hero=figure(imgs[0], eager=True) if imgs else "",
@@ -183,7 +213,7 @@ def news_sitemap(s, base, posts):
            'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">']
     for p in [p for p in posts if p["date"] >= cutoff][:1000]:
         out.append(f"<url><loc>{escape(base)}/{p['slug']}/</loc><news:news><news:publication>"
-                   f"<news:name>{escape(s['site_name'])}</news:name><news:language>{s['language']}</news:language>"
+                   f"<news:name>{escape(s['site_name'])}</news:name><news:language>{'en' if p.get('lang') == 'en' else 'hi'}</news:language>"
                    f"</news:publication><news:publication_date>{p['date']}</news:publication_date>"
                    f"<news:title>{escape(p['title'])}</news:title></news:news></url>")
     return "\n".join(out + ["</urlset>"])

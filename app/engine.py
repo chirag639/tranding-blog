@@ -165,19 +165,23 @@ class Engine:
         self.state = self._idle_state()
         self.state.update(running=True, run_id=uuid.uuid4().hex[:6], started_at=ts.isoformat())
         self.set_meta(last_run_at=ts.isoformat())
-        want = int(posts or s["posts_per_run"])
+        langs = [l for l in s.get("languages") or [] if l in writer.LANGS] or [s.get("language", "hi")]
+        want = int(posts or s["posts_per_run"])          # topics this run (each → one post per language)
         if not manual:
-            want = min(want, s["max_posts_per_day"] - self.posts_today())
-        self.emit("scout", f"▶️ नया रन शुरू ({'मैनुअल' if manual else 'ऑटो'}) — {want} पोस्ट का टारगेट", "ok")
+            room = s["max_posts_per_day"] - self.posts_today()
+            want = min(want, max(0, room // len(langs)) or (1 if room > 0 else 0))
+        names = {"en": "English", "hi": "हिंदी", "hinglish": "Hinglish"}
+        self.emit("scout", f"▶️ नया रन शुरू ({'मैनुअल' if manual else 'ऑटो'}) — {want} टॉपिक × "
+                           f"{len(langs)} भाषा ({', '.join(names[l] for l in langs)})", "ok")
 
         self.work("scout", "ट्रेंडिंग टॉपिक खोज रहा है…")
         candidates = self._candidates(s)
         self.flow("scout", "researcher", f"{len(candidates)} टॉपिक मिले")
 
         covered = self.store.since("covered", "at", (ts - timedelta(days=s["skip_topic_if_covered_within_days"])).isoformat())
-        written, tried = [], 0
+        written, tried, done_topics, ai_dead = [], 0, 0, False
         for t in candidates:
-            if len(written) >= want or tried >= want + 6 or self.stop_flag.is_set():
+            if done_topics >= want or tried >= want + 6 or self.stop_flag.is_set() or ai_dead:
                 break
             name = t["topic"]
             reason = self._skip_reason(t, s, covered, ts)
@@ -197,49 +201,74 @@ class Engine:
                 continue
             self.flow("researcher", "writer", f"{len(r['news'])} सोर्स + {len(r['full_texts'])} पूरे आर्टिकल")
 
-            self.work("writer", f"लिख रहा है: {name}")
-            try:
-                a = writer.write_article(r, s, ts.strftime("%d %B %Y, %A"))
-            except Exception as e:
-                self.emit("writer", f"❌ AI से लिखवाना फेल: {str(e)[:220]}", "err")
-                self._topic(t, "failed", "AI error / quota")
-                break
-            self.work("editor", "क्वालिटी चेक कर रहा है…")
-            if not a:
-                self.emit("editor", "❌ ड्राफ़्ट क्वालिटी में फेल — पोस्ट नहीं होगी", "warn")
-                self._topic(t, "rejected", "क्वालिटी चेक फेल")
-                self._cover(name, ts, "rejected")
+            # ---- one article per language, all from the same research
+            arts = {}
+            for lang in langs:
+                if self.stop_flag.is_set():
+                    break
+                self.work("writer", f"{names[lang]} में लिख रहा है: {name}")
+                try:
+                    a = writer.write_article(r, s, ts.strftime("%d %B %Y, %A"), lang=lang)
+                except Exception as e:
+                    self.emit("writer", f"❌ AI से लिखवाना फेल: {str(e)[:220]}", "err")
+                    ai_dead = True
+                    break
+                self.work("editor", f"{names[lang]} लेख की क्वालिटी चेक…")
+                if not a:
+                    self.emit("editor", f"❌ {names[lang]} ड्राफ़्ट क्वालिटी में फेल — ये भाषा छोड़ी", "warn")
+                    continue
+                self.emit("editor", f"✅ {names[lang]} पास: {a['word_count']} शब्द, {len(a['faq'])} FAQ, AI: {a['provider']}", "ok")
+                arts[lang] = a
+            if not arts:
+                self._topic(t, "failed" if ai_dead else "rejected", "AI error / quota" if ai_dead else "क्वालिटी चेक फेल")
+                if not ai_dead:
+                    self._cover(name, ts, "rejected")
                 continue
-            self.emit("editor", f"✅ पास: {a['word_count']} शब्द, {len(a['faq'])} FAQ, AI: {a['provider']}", "ok")
-            self.flow("editor", "photo", f"{a['word_count']} शब्द का लेख")
+            first = arts[next(iter(arts))]
+            self.flow("editor", "photo", f"{len(arts)} भाषा में लेख")
 
-            a["images"] = []
+            # ---- photos once per topic, shared by all language versions
+            images = []
             if s["images_per_post"] > 0:
                 self.work("photo", "फ्री फ़ोटो ढूँढ रहा है…")
-                queries = a.get("image_queries") or [[name, name]]
+                queries = next((a.get("image_queries") for a in arts.values() if a.get("image_queries")), None) or [[name, name]]
                 used = {img["id"] for p in self.store.posts()[:300] for img in (p.get("images") or [])}
                 try:
-                    a["images"] = photos.find_images(queries, s["images_per_post"], used, topic=name, lang=s["language"])
+                    images = photos.find_images(queries, s["images_per_post"], used, topic=name, lang=s["language"])
                 except Exception as e:
                     self.emit("photo", f"फ़ोटो नहीं मिली: {str(e)[:120]}", "warn")
-                if a["images"]:
-                    srcs = ", ".join(sorted({i["source"] for i in a["images"]}))
-                    self.emit("photo", f"✅ {len(a['images'])} फ़ोटो चुनी ({srcs})", "ok")
+                if images:
+                    srcs = ", ".join(sorted({i["source"] for i in images}))
+                    self.emit("photo", f"✅ {len(images)} फ़ोटो चुनी ({srcs})", "ok")
                 else:
                     self.emit("photo", "फ़ोटो नहीं मिली — टाइटल वाली इमेज लगेगी", "warn")
-            self.flow("photo", "publisher", f"लेख + {len(a['images'])} फ़ोटो")
+            self.flow("photo", "publisher", f"{len(arts)} लेख + {len(images)} फ़ोटो")
 
+            # ---- publish: English gets the plain slug, others get -hindi / -hinglish
             self.work("publisher", "वेबसाइट पर पब्लिश कर रहा है…")
-            a["slug"] = self._unique_slug(a["slug"])
-            a.update({"topic": name, "date": ts.isoformat(), "updated": ts.isoformat(), "traffic": r["traffic"],
-                      "sources": [{"title": n["title"], "url": n["url"], "source": n.get("source", "")}
-                                  for n in r["news"][:6] if n.get("url")]})
-            self.store.save_post(a)
-            self._cover(name, ts, "published", a["slug"])
-            self._topic(t, "published", a["slug"])
-            written.append(a["slug"])
-            self.emit("publisher", f"✅ लाइव: {a['title']}", "ok", {"slug": a["slug"]})
-            self._share(a, s)
+            base = (arts.get("en") or first)["slug"]
+            suffix = {"en": "", "hi": "-hindi", "hinglish": "-hinglish"}
+            group = uuid.uuid4().hex[:10]
+            slugs = {lang: self._unique_slug(base + suffix[lang]) for lang in arts}
+            sources = [{"title": n["title"], "url": n["url"], "source": n.get("source", "")} for n in r["news"][:6] if n.get("url")]
+            for lang, a in arts.items():
+                if not manual and self.posts_today() >= s["max_posts_per_day"]:
+                    self.emit("publisher", "आज की पोस्ट लिमिट पूरी — बाकी भाषा नहीं डाली", "warn")
+                    break
+                a["images"] = [dict(i, alt=i.get("alt", "")) for i in images]
+                a.update({"slug": slugs[lang], "lang": lang, "group": group, "alternates": slugs, "topic": name,
+                          "date": ts.isoformat(), "updated": ts.isoformat(), "traffic": r["traffic"], "sources": sources})
+                self.store.save_post(a)
+                written.append(a["slug"])
+                self.emit("publisher", f"✅ लाइव ({names[lang]}): {a['title']}", "ok", {"slug": a["slug"]})
+            self._cover(name, ts, "published", slugs[next(iter(arts))])
+            self._topic(t, "published", ", ".join(slugs.values()))
+            done_topics += 1
+            # share only one version per topic (so channels are not spammed 3×)
+            share_lang = next((l for l in s.get("share_language_order", ["hi", "hinglish", "en"]) if l in arts), next(iter(arts)))
+            post = self.store.post(slugs[share_lang])
+            if post:
+                self._share(post, s)
 
         if written:
             self.flow("social", "indexer", f"{len(written)} नए पेज")
@@ -385,8 +414,8 @@ class Engine:
             "providers": providers,
             "next_run_at": nra.isoformat(),
             "status_note": why if why not in (None, "due") else None,
-            "per_hour": round(s["posts_per_run"] * 60 / s["interval_minutes"], 2),
+            "per_hour": round(s["posts_per_run"] * max(1, len(s.get("languages") or [1])) * 60 / s["interval_minutes"], 2),
             "per_day_est": min(s["max_posts_per_day"],
-                               int(s["posts_per_run"] * ((s["active_to"] - s["active_from"]) % 24 or 24) * 60 / s["interval_minutes"])),
+                               int(s["posts_per_run"] * max(1, len(s.get("languages") or [1])) * ((s["active_to"] - s["active_from"]) % 24 or 24) * 60 / s["interval_minutes"])),
             "now": t.isoformat(),
         }

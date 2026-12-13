@@ -187,7 +187,7 @@ setInterval(updateStatus, 1000);
 /* ---------------------------------------------------------------- overview: forms, posts, system */
 const HOUR_OPTS = Array.from({length: 25}, (_, h) => `<option value="${h}">${String(h).padStart(2, "0")}:00</option>`);
 $("#active_from").innerHTML = HOUR_OPTS.slice(0, 24).join(""); $("#active_to").innerHTML = HOUR_OPTS.slice(1).join("");
-const CONTROL = ["images_per_post", "posts_per_run", "interval_minutes", "max_posts_per_day", "active_from", "active_to", "min_words", "language", "llm_order"];
+const CONTROL = ["images_per_post", "posts_per_run", "interval_minutes", "max_posts_per_day", "active_from", "active_to", "min_words", "llm_order"];
 const CA_KEYS = ["head", "body_end", "list_top", "in_article_top", "in_article_middle", "in_article_bottom", "sidebar"];
 const SITE = ["site_name", "site_tagline", "site_url", "contact_email", "adsense_client", "google_site_verification", "bing_site_verification", "ga_id", "indexnow_key"];
 
@@ -197,6 +197,7 @@ function fillForms(s) {
   if (![...iv.options].some(o => +o.value === s.interval_minutes)) iv.insertAdjacentHTML("beforeend", `<option value="${s.interval_minutes}">हर ${s.interval_minutes} मिनट</option>`);
   iv.value = s.interval_minutes;
   $$("input[name=topic_source]").forEach(r => r.checked = r.value === s.topic_source);
+  $$("#langBoxes input").forEach(c => c.checked = (s.languages || ["hi"]).includes(c.value));
   $("#topic_queue").value = (s.topic_queue || []).join("\n");
   $("#blocked_keywords").value = (s.blocked_keywords || []).join(", ");
   $("#slot_top").value = s.adsense_slots?.in_article_top || ""; $("#slot_mid").value = s.adsense_slots?.in_article_middle || "";
@@ -208,7 +209,8 @@ function fillForms(s) {
 }
 
 function schedSummary() {
-  const n = +$("#posts_per_run").value || 1, iv = +$("#interval_minutes").value || 60, mx = +$("#max_posts_per_day").value || 24;
+  const nl = Math.max(1, $$("#langBoxes input:checked").length);
+  const n = (+$("#posts_per_run").value || 1) * nl, iv = +$("#interval_minutes").value || 60, mx = +$("#max_posts_per_day").value || 24;
   const a = +$("#active_from").value, b = +$("#active_to").value, hrs = ((b - a + 24) % 24) || 24;
   const perDay = Math.min(mx, Math.floor(n * hrs * 60 / iv));
   const ivTxt = $("#interval_minutes").selectedOptions[0]?.textContent || iv + " मिनट";
@@ -216,13 +218,14 @@ function schedSummary() {
     यानी लगभग <b>${perDay} पोस्ट/दिन</b> (रोज़ की लिमिट ${mx})।`;
 }
 CONTROL.forEach(k => $("#" + k)?.addEventListener("input", schedSummary));
+$$("#langBoxes input").forEach(c => c.addEventListener("change", schedSummary));
 $$(".stepper button").forEach(b => b.onclick = () => { const i = $("#" + b.dataset.for); i.value = Math.max(+i.min, Math.min(+i.max, (+i.value || 0) + +b.dataset.step)); schedSummary(); });
 
 function renderPosts() {
   const q = $("#postSearch").value.trim().toLowerCase(), list = OV.posts.filter(p => !q || (p.title + p.topic).toLowerCase().includes(q));
   $("#postCount").textContent = `— ${fmtInt(OV.posts.length)}`;
   $("#posts").innerHTML = list.length ? list.map(p => `<div class="prow">
-      <div><a href="${OV.base}/${p.slug}/" target="_blank">${esc(p.title)}</a><div class="m">${esc(OV.settings.categories[p.category] || p.category)} · ${esc(p.topic || "")}</div>${shareLinks(p)}</div>
+      <div><a href="${OV.base}/${p.slug}/" target="_blank">${esc(p.title)}</a><div class="m">${p.lang ? `<b>${{en: "EN", hi: "हिं", hinglish: "Hinglish"}[p.lang] || p.lang}</b> · ` : ""}${esc(OV.settings.categories[p.category] || p.category)} · ${esc(p.topic || "")}</div>${shareLinks(p)}</div>
       <span class="m">${dt(p.date)}</span><span class="m hide-m">👀 ${fmtInt(VW?.per_post?.[p.slug]?.total || 0)} व्यूज़</span><span class="m hide-m">${esc(p.provider || "")}</span>
       <button class="del" title="हटाओ" data-slug="${esc(p.slug)}">🗑️</button></div>`).join("") : '<p class="muted">कोई पोस्ट नहीं।</p>';
   $$("#posts .del").forEach(b => b.onclick = async () => {
@@ -413,6 +416,7 @@ async function save(fields, extra, flag) {
 }
 $("#saveControl").onclick = () => save(CONTROL, {
   topic_source: $("input[name=topic_source]:checked")?.value || "trends_then_queue",
+  languages: $$("#langBoxes input:checked").map(c => c.value),
   topic_queue: $("#topic_queue").value, blocked_keywords: $("#blocked_keywords").value,
 }, "#savedControl");
 $("#saveSite").onclick = () => save(SITE, {

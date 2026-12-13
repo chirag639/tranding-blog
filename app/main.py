@@ -96,7 +96,7 @@ def api_live(request: Request, after: int = 0):
 def api_overview(request: Request):
     authed(request)
     s = S()
-    posts = [{k: p.get(k) for k in ("slug", "title", "date", "word_count", "provider", "category", "traffic", "topic", "shares")}
+    posts = [{k: p.get(k) for k in ("slug", "title", "date", "word_count", "provider", "category", "traffic", "topic", "shares", "lang")}
              for p in store.posts()[:300]]
     keys = {name: bool(os.getenv(env)) for name, (env, _) in llm.PROVIDERS.items()}
     keys["pexels"] = bool(os.getenv("PEXELS_API_KEY"))

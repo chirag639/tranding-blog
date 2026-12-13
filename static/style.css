@@ -80,3 +80,8 @@ th{background:#f3f5fa}
 .photo figcaption span{display:block;font-size:12px;opacity:.85}
 .photo figcaption a{color:var(--muted)}
 .hero-photo .photo{margin-top:0}
+
+.langs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px;font-size:13.5px}
+.langs a,.langs b{padding:3px 12px;border-radius:99px;border:1px solid var(--line);text-decoration:none}
+.langs b{background:var(--brand2);color:#fff;border-color:var(--brand2)}
+.card .pill.lang{background:#e8eefc;color:var(--brand2);margin-left:4px}

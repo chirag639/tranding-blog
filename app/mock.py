@@ -6,7 +6,15 @@ def mock_article(prompt: str) -> str:
     import os, time
     time.sleep(float(os.getenv("MOCK_DELAY", "0.4")) * 5)
     topic = re.search(r"Trending search topic: (.+)", prompt).group(1).strip()
-    para = (f"{topic} को लेकर आज लोग काफ़ी सर्च कर रहे हैं। इस लेख में हम आसान भाषा में समझेंगे कि मामला क्या है, "
+    if "in Hinglish" in prompt:
+        para = (f"{topic} aaj kaafi search ho raha hai. Is article mein hum simple bhasha mein samjhenge ki mamla kya hai, "
+                f"ye trend kyun kar raha hai aur aage kya ho sakta hai. Ye test paragraph sirf automation check karne ke liye hai. ")
+    elif "in English" in prompt:
+        para = (f"{topic} is trending today. In this article we explain in simple words what happened, why it is trending "
+                f"and what could happen next. This test paragraph only exists to check the automation. ")
+    else:
+        para = None
+    para = para or (f"{topic} को लेकर आज लोग काफ़ी सर्च कर रहे हैं। इस लेख में हम आसान भाषा में समझेंगे कि मामला क्या है, "
             f"यह क्यों ट्रेंड कर रहा है और आगे क्या हो सकता है। यह टेस्ट पैराग्राफ़ सिर्फ़ ऑटोमेशन जाँचने के लिए है। ")
     sections = "\n\n".join(f"## {h}\n\n{para * 4}\n\n### ज़रूरी बात\n\n{para * 2}"
                            for h in [f"{topic} क्या है", "पूरा मामला", "यह क्यों ज़रूरी है", "आगे क्या होगा"])

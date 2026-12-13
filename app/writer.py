@@ -4,14 +4,26 @@ import re
 from . import llm
 from .common import ascii_slug, log, word_count
 
-LANG_NAME = {"hi": "Hindi (Devanagari script, simple everyday Hindi; English words for brand/tech names are fine)",
-             "en": "English (Indian audience)"}
+LANGS = ["en", "hi", "hinglish"]
+LANG_NAME = {
+    "hi": "Hindi in Devanagari script — simple everyday Hindi; keep English names/terms people search (IPL, ODI, iPhone, OTT) in English",
+    "en": "English — simple Indian English for an Indian audience",
+    "hinglish": ("Hinglish — Hindi language written in Roman/English letters, exactly how Indians type on their phones "
+                 "(e.g. 'India ne pehla ODI jeet liya, jaaniye playing 11 aur pitch report'). Do NOT use Devanagari script. "
+                 "Mix common English words naturally"),
+}
+SEO_MULTI = """SEO keywords (very important — Indians search the same thing in 3 ways):
+- In @@TAGS@@ give 6-8 search phrases mixing all 3 ways people type: English ("ind vs sl 1st odi playing 11"),
+  Hinglish ("ind vs sl match kab hai"), Hindi ("भारत बनाम श्रीलंका मैच"). Lowercase for English/Hinglish.
+- The title must contain the main searched English/brand keyword (e.g. "IND vs SL", "PM Kisan", "iPhone 18") even in Hindi/Hinglish articles.
+- Use 4-6 FAQ questions phrased the way people actually type them in this article's language ("kab", "kaise", "kitna", "kya hai").
+- The @@SLUG@@ is always English ASCII words."""
 
 SYSTEM = """You are the senior editor of a fast, trustworthy news-explainer blog.
 You write original, people-first articles that fully answer what a searcher wants to know about a trending topic.
 Hard rules:
 - Use ONLY facts present in the research notes. Never invent numbers, quotes, dates, scores, prices or names.
-  If something is unconfirmed, say so plainly ("अभी आधिकारिक पुष्टि नहीं हुई है").
+  If something is unconfirmed, say so plainly (e.g. "not officially confirmed yet" in the article's language).
 - Do not copy sentences from the sources. Rewrite everything in your own words and add explanation/context.
 - No clickbait, no fake urgency, no medical/financial advice, no hate, no gossip about private people.
 - Never mention that you are an AI or refer to "research notes" / "sources provided" in the article.
@@ -64,7 +76,9 @@ def build_prompt(r: dict, cfg: dict, today: str, feedback: str = "") -> str:
         lines.append(f"\n=== Full article: {t['title']} ({t['source']}) ===\n{t['text']}")
     if r.get("background"):
         lines.append(f"\n=== Background (encyclopedia) ===\n{r['background']}")
-    lines.append(f"\nWrite the article in {LANG_NAME.get(cfg['language'], cfg['language'])}.")
+    lang = cfg.get("_lang") or cfg.get("language", "hi")
+    lines.append(f"\nWrite the article in {LANG_NAME.get(lang, lang)}. Every section, FAQ and the title must be in this language/script.")
+    lines.append(SEO_MULTI)
     lines.append(STRUCTURE.format(min_words=cfg["min_words"]))
     lines.append(FORMAT.format(categories=", ".join(cfg["categories"].keys())))
     if feedback:
@@ -125,7 +139,9 @@ def quality_problems(a: dict, cfg: dict) -> list[str]:
     return p
 
 
-def write_article(r: dict, cfg: dict, today: str) -> dict | None:
+def write_article(r: dict, cfg: dict, today: str, lang: str | None = None) -> dict | None:
+    if lang:
+        cfg = dict(cfg, _lang=lang)
     feedback = ""
     for attempt in range(2):
         text, provider = llm.complete(SYSTEM, build_prompt(r, cfg, today, feedback))

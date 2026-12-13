@@ -15,6 +15,7 @@ DEFAULTS = {
     "images_per_post": 3,
     "skip_topic_if_covered_within_days": 3,
     "language": "hi",
+    "languages": ["en", "hi", "hinglish"],
     "geo": "IN",
     "llm_order": "xai,gemini,groq,openrouter,anthropic,custom",
     "blocked_keywords": [
@@ -70,6 +71,10 @@ def update(store, changes: dict) -> dict:
     cur = store.get("settings", {}) or {}
     for k, v in changes.items():
         if k not in DEFAULTS:
+            continue
+        if k == "languages":
+            v = [x for x in (v if isinstance(v, list) else str(v).split(",")) if x in ("en", "hi", "hinglish")] or ["hi"]
+            cur[k] = v
             continue
         if k == "social":
             from .social import merge

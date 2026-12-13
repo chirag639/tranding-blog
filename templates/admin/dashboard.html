@@ -146,7 +146,7 @@
     <div class="panel-h"><h2>🎛️ शेड्यूल — कितनी पोस्ट, कितनी देर में</h2></div>
     <div class="summary" id="schedSummary"></div>
     <div class="form-grid">
-      <label>हर रन में कितनी पोस्ट
+      <label>हर रन में कितने टॉपिक
         <div class="stepper"><button type="button" data-step="-1" data-for="posts_per_run">−</button>
         <input type="number" id="posts_per_run" min="1" max="10"><button type="button" data-step="1" data-for="posts_per_run">+</button></div>
       </label>
@@ -171,8 +171,12 @@
       <label>हर पोस्ट में कितनी फ़ोटो (0 = कोई नहीं)
         <select id="images_per_post"><option value="0">0 — फ़ोटो नहीं</option><option value="1">1 (सिर्फ़ ऊपर)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
       </label>
-      <label>भाषा
-        <select id="language"><option value="hi">हिंदी</option><option value="en">English</option></select>
+      <label>किन भाषाओं में लिखे (हर टॉपिक पर हर भाषा की 1 पोस्ट)
+        <div class="radio-row" id="langBoxes">
+          <label><input type="checkbox" value="en"> English</label>
+          <label><input type="checkbox" value="hi"> हिंदी</label>
+          <label><input type="checkbox" value="hinglish"> Hinglish</label>
+        </div>
       </label>
     </div>
   </div>
