@@ -103,13 +103,18 @@ def parse(text: str) -> dict:
     for q, a in re.findall(r"Q:\s*(.+?)\s*\nA:\s*(.+?)(?=\nQ:|\Z)", parts.get("FAQ", ""), flags=re.S):
         faq.append({"q": q.strip(), "a": re.sub(r"\s+", " ", a).strip()})
     images = []
-    for line in parts.get("IMAGES", "").splitlines():
+    lines = [l for l in parts.get("IMAGES", "").splitlines() if l.strip()]
+    if len(lines) == 1 and "," in lines[0].partition("|")[0]:   # model put all phrases on one line
+        q, _, alt = lines[0].partition("|")
+        lines = [f"{x} | {alt}" for x in q.split(",") if x.strip()]
+    for line in lines:
         line = line.strip().lstrip("-*0123456789. ").strip()
         if not line:
             continue
         q, _, alt = line.partition("|")
-        if q.strip():
-            images.append([q.strip()[:60], alt.strip()[:120]])
+        q = q.split(",")[0].strip()          # one phrase per search, never a list
+        if q:
+            images.append([q[:60], alt.strip()[:120]])
     body = parts.get("BODY", "").strip()
     body = re.sub(r"^#\s+.*\n", "", body)  # drop a stray H1
     return {

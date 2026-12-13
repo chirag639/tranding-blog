@@ -296,6 +296,9 @@ def _with_models(provider, call, discover=None):
                         waits[m] = 3 * 3600
                         log(f"  ⏳ {provider}/{m}: आज की फ्री लिमिट खत्म — 3 घंटे के लिए छोड़ा, अगला मॉडल…")
                         continue
+                    if "per minute" in str(e).lower() or "TPM" in str(e):
+                        # Groq's hint is when *some* tokens free up, not enough for a whole article: wait the minute out
+                        e.wait = max(e.wait, 62)
                     if e.wait <= 70 and not _NO_WAIT["on"]:
                         log(f"  ⏳ {provider}/{m}: प्रति-मिनट लिमिट, {e.wait:.0f} सेकंड रुककर दोबारा…")
                         time.sleep(e.wait + 1)

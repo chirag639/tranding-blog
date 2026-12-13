@@ -185,6 +185,29 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=()):
                 used.add(photo["id"])
                 picked.append(photo)
                 break
+    # nothing at all? the phrases were too specific — retry with their first 2-3 words ("cricket stadium night" ->
+    # "cricket stadium"), which almost always finds a real, matching scene photo
+    if not picked:
+        short = []
+        for q, alt in queries:
+            w = q.split()
+            for k in (3, 2):
+                if len(w) > k and " ".join(w[:k]) not in [x[0] for x in short]:
+                    short.append([" ".join(w[:k]), alt])
+        for q, alt in short:
+            if len(picked) >= n:
+                break
+            for source in SOURCES:
+                try:
+                    found = [p for p in source(q, n) if p["id"] not in used]
+                except Exception as e:
+                    log(f"  फ़ोटो सर्च फेल ({source.__name__[1:]}): {str(e)[:120]}")
+                    continue
+                if found:
+                    found[0]["alt"] = alt or q
+                    used.add(found[0]["id"])
+                    picked.append(found[0])
+                    break
     # not enough distinct queries? take extra results from the first query
     if len(picked) < n and queries:
         for source in SOURCES:
