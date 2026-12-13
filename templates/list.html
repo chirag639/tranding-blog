@@ -3,14 +3,14 @@
 {% if is_home %}<section class="hello"><h1>{{ cfg.site_name }}</h1><p>{{ cfg.site_tagline }}</p></section>
 {% else %}<h1 class="list-h">{{ heading }}{% if page > 1 %} — पेज {{ page }}{% endif %}</h1>{% endif %}
 
-{% if cfg.custom_ads and cfg.custom_ads.list_top %}<div class="ad">{{ cfg.custom_ads.list_top|safe }}</div>{% endif %}
+{% if cfg.custom_ads and cfg.custom_ads.list_top %}{{ ad_box(cfg.custom_ads.list_top)|safe }}{% endif %}
 
 {% if not posts %}<p class="empty">अभी यहाँ कोई लेख नहीं है। जल्द ही नए लेख आएँगे।</p>{% endif %}
 
 <div class="grid">
 {% for p in posts %}
   <a class="card{% if loop.first and is_home %} big{% endif %}" href="{{ base }}/{{ p.slug }}/">
-    <img src="{% if p.images %}{{ p.images[0].thumb }}{% else %}{{ base }}/og/{{ p.slug }}.jpg{% endif %}" alt="{{ p.title }}" width="1200" height="630" loading="{% if loop.index > 2 %}lazy{% else %}eager{% endif %}">
+    <img src="{% if p.images %}{{ p.images[0].thumb }}{% else %}{{ base }}/og/{{ p.slug }}.jpg{% endif %}" alt="{{ p.title }}" width="1200" height="630" onerror="this.onerror=null;this.src='{{ base }}/og/{{ p.slug }}.jpg'" loading="{% if loop.index > 2 %}lazy{% else %}eager{% endif %}">
     <div class="card-b">
       <span class="pill">{{ nav[p.category] or p.category }}</span>{% if p.lang == "en" %}<span class="pill lang">English</span>{% elif p.lang == "hinglish" %}<span class="pill lang">Hinglish</span>{% endif %}
       <h2>{{ p.title }}</h2>

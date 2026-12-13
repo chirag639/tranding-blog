@@ -38,11 +38,24 @@ def md_to_html(body: str):
     return out, toc
 
 
+def ad_box(code):
+    """Wrap a network's ad code. Banners wider than a phone (e.g. 728x90, 468x60) get the
+    'ad-wide' class so CSS can hide them on small screens instead of breaking the layout."""
+    code = (code or "").strip()
+    if not code:
+        return ""
+    m = re.search(r"['\"]?width['\"]?\s*:\s*(\d+)", code)
+    wide = bool(m and int(m.group(1)) > 340)
+    return f'<div class="ad{" ad-wide" if wide else ""}">{code}</div>'
+
+
+env.globals["ad_box"] = ad_box
+
+
 def ad_unit(s, slot_key):
     client, slot = s.get("adsense_client"), (s.get("adsense_slots") or {}).get(slot_key)
     if not (client and slot):
-        custom = (s.get("custom_ads") or {}).get(slot_key, "").strip()
-        return f'<div class="ad">{custom}</div>' if custom else ""
+        return ad_box((s.get("custom_ads") or {}).get(slot_key, ""))
     return (f'<div class="ad"><ins class="adsbygoogle" style="display:block;text-align:center" '
             f'data-ad-layout="in-article" data-ad-format="fluid" data-ad-client="{client}" data-ad-slot="{slot}"></ins>'
             f'<script>(adsbygoogle=window.adsbygoogle||[]).push({{}});</script></div>')
@@ -72,6 +85,7 @@ def figure(img, eager=False):
     lic = f' · {h(img["license"])}' if img.get("license") and img.get("source") != "Pexels" else ""
     size = f' width="{img["width"]}" height="{img["height"]}"' if img.get("width") and img.get("height") else ""
     return (f'<figure class="photo"><img src="{h(img["url"])}" alt="{h(img.get("alt", ""))}"{size} '
+            f'onerror="this.closest(\'figure\').style.display=\'none\'" '
             f'loading="{"eager" if eager else "lazy"}" decoding="async">'
             f'<figcaption>{h(img.get("alt", ""))} <span>📷 {credit} / {h(img.get("source", ""))}{lic}</span></figcaption></figure>')
 
