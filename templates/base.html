@@ -23,7 +23,7 @@
 {% block head_extra %}{% endblock %}
 <link rel="icon" href="{{ base }}/logo.png">
 <link rel="alternate" type="application/rss+xml" title="{{ cfg.site_name }}" href="{{ base }}/feed.xml">
-<link rel="stylesheet" href="{{ base }}/style.css">
+<link rel="stylesheet" href="{{ base }}/style.css?v={{ asset_v }}">
 {% if gsc %}<meta name="google-site-verification" content="{{ gsc }}">{% endif %}
 {% if bing %}<meta name="msvalidate.01" content="{{ bing }}">{% endif %}
 {% if cfg.adsense_client %}<meta name="google-adsense-account" content="{{ cfg.adsense_client }}">

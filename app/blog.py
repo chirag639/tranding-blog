@@ -10,7 +10,9 @@ import markdown
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markdown.extensions.toc import slugify_unicode
 
-from .common import TEMPLATES_DIR, now
+import hashlib
+
+from .common import STATIC_DIR, TEMPLATES_DIR, now
 from .pages import static_pages
 
 env = Environment(loader=FileSystemLoader(TEMPLATES_DIR), autoescape=select_autoescape(["html"]))
@@ -150,6 +152,12 @@ def popular(posts, n=6):
 
 
 LIVE_TRENDS = {"topics": [], "at": ""}
+try:
+    ASSET_V = hashlib.md5((STATIC_DIR / "style.css").read_bytes()).hexdigest()[:8]
+except OSError:
+    ASSET_V = "1"
+STOP = {"vs", "ka", "ki", "ke", "ko", "se", "me", "mein", "hai", "kya", "kab", "the", "of", "in", "on", "and", "to", "news",
+        "latest", "today", "live", "update", "को", "का", "की", "के", "है", "में", "से", "क्या", "कब", "होने", "वाला", "वाली", "आज"}
 
 
 def set_live_trends(topics, at=""):
@@ -160,7 +168,7 @@ def set_live_trends(topics, at=""):
 
 ACRONYMS = {"ipl", "odi", "bcci", "icc", "isro", "upsc", "ssc", "rrb", "ntpc", "bjp", "t20", "t20i", "gst", "gta", "ind",
             "sl", "sa", "aus", "eng", "nz", "pak", "ban", "wi", "cbse", "neet", "jee", "rbi", "sbi", "ai", "ufc", "wwe",
-            "nba", "nfl", "fifa", "uefa", "psl", "bbl", "ifl", "isl", "ott", "ipo", "upi", "pm", "cm", "us", "uk", "uae",
+            "ceo", "nba", "nfl", "fifa", "uefa", "psl", "bbl", "ifl", "isl", "ott", "ipo", "upi", "pm", "cm", "us", "uk", "uae",
             "ssc", "ctet", "hpsc", "bpsc", "uppsc", "rpsc", "kkr", "csk", "rcb", "mi", "srh", "dc", "lsg", "gt", "pbks", "rr"}
 
 
@@ -181,14 +189,20 @@ def _pretty(t):
 
 
 def _post_for(posts, topic):
-    words = [w for w in re.findall(r"\w+", topic.lower()) if len(w) > 1]
-    if not words:
+    """Our newest article that best covers a trending search (None if no good match)."""
+    words = [w for w in re.findall(r"\w+", topic.lower()) if len(w) > 1 and w not in STOP]
+    if not words or all(w.isdigit() for w in words):
         return None
+    need = len(words) if len(words) <= 2 else max(2, int(len(words) * 0.7 + 0.5))
+    best, best_n = None, 0
     for p in posts[:300]:
-        hay = (p["title"] + " " + " ".join(p.get("tags", []))).lower()
-        if sum(w in hay for w in words) >= max(1, int(len(words) * 0.7 + 0.5)):
-            return p["slug"]
-    return None
+        title = set(re.findall(r"\w+", p["title"].lower()))
+        hay = title | set(re.findall(r"\w+", " ".join(p.get("tags", [])).lower()))
+        hits = [w for w in words if w in hay]
+        n = len(hits) + sum(w in title for w in words) * 0.5      # a title match counts a bit more
+        if len(hits) >= need and any(not w.isdigit() for w in hits) and n > best_n:
+            best, best_n = p["slug"], n
+    return best
 
 
 def trending_tags(posts, n=12):
@@ -236,7 +250,7 @@ def today_label():
 
 def ctx(s, base, posts):
     trending = trending_tags(posts)
-    return {"keywords": seo_keywords(trending), "cfg": s, "base": base, "year": now().year, "nav": s["categories"], "ga_id": s.get("ga_id"),
+    return {"keywords": seo_keywords(trending), "asset_v": ASSET_V, "cfg": s, "base": base, "year": now().year, "nav": s["categories"], "ga_id": s.get("ga_id"),
             "gsc": s.get("google_site_verification"), "bing": s.get("bing_site_verification"), "latest": posts[:6],
             "ticker": posts[:10], "trending": trending, "popular": popular(posts),
             "today": today_label()}

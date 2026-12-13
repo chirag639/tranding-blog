@@ -273,8 +273,8 @@ def cron(key: str = ""):
 
 # ============================================================== public blog
 @app.get("/style.css")
-def css():
-    return FileResponse(STATIC_DIR / "style.css", media_type="text/css", headers={"Cache-Control": "public, max-age=3600"})
+def css(request: Request):
+    return FileResponse(STATIC_DIR / "style.css", media_type="text/css", headers={"Cache-Control": "public, max-age=86400" if request.query_params.get("v") else "public, max-age=600"})
 
 
 def _img(path: Path, maker):
