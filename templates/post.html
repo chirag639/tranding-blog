@@ -49,7 +49,7 @@
   </section>
   {% endif %}
 
-  {% if post.tags %}<p class="tags">{% for t in post.tags %}<span>#{{ t }}</span>{% endfor %}</p>{% endif %}
+  {% if post.tags %}<p class="tags"><span class="tags-h">टॉपिक:</span>{% for t in post.tags %}<a href="{{ base }}/search/?q={{ t|urlencode }}">{{ t }}</a>{% endfor %}</p>{% endif %}
 
   <div class="share">
     {{ T.share }}:

@@ -6,7 +6,7 @@ import uuid
 from collections import deque
 from datetime import datetime, timedelta
 
-from . import photos, research, settings as settings_mod, social, writer
+from . import blog, photos, research, settings as settings_mod, social, writer
 from .common import add_log_hook, log, norm_topic, now
 
 AGENTS = [
@@ -38,6 +38,9 @@ class Engine:
             e["id"] = self.eid
             self.events.append(e)
         add_log_hook(self._on_log)
+        self._trends_tried = 0.0
+        lt = store.get("live_trends") or {}
+        blog.set_live_trends(lt.get("topics", []), lt.get("at", ""))
 
     # ------------------------------------------------------------------ live state / events
     def _idle_state(self):
@@ -128,8 +131,34 @@ class Engine:
             return None
         return "due"
 
+    def refresh_trends(self, s, trends=None):
+        """Keep the site's trending strip / keywords on what India searches right now (at most hourly)."""
+        self._trends_tried = time.time()
+        try:
+            if trends is None:
+                trends = research.google_trends(s["geo"])
+            topics = []
+            for t in trends:
+                heads = " ".join(n["title"].lower() for n in t.get("news", [])[:3])
+                if research.is_writable_topic(t["topic"], s) and not any(w in heads for w in STRONG_BLOCK):
+                    topics.append(t["topic"])
+            if topics:
+                at = now().isoformat()
+                self.store.put("live_trends", {"at": at, "topics": topics[:15]})
+                blog.set_live_trends(topics, at)
+        except Exception as e:
+            log(f"trend refresh failed: {e}")
+
+    def _trends_due(self):
+        if time.time() - self._trends_tried < 15 * 60:
+            return False
+        at = (self.store.get("live_trends") or {}).get("at")
+        return not at or now() - datetime.fromisoformat(at) > timedelta(minutes=60)
+
     def tick(self):
         s = settings_mod.load(self.store)
+        if not self.state["running"] and self._trends_due():
+            self.refresh_trends(s)
         if self.why_not_due(s) == "due":
             self.start(manual=False)
 
@@ -299,10 +328,16 @@ class Engine:
             self._indexnow(s, written)
         elif not self.stop_flag.is_set():
             self.emit("scout", "इस रन में कोई नई पोस्ट नहीं बनी", "warn")
-            if ai_dead and not manual:   # AI quota full: try again in 15 minutes, not after the whole gap
-                retry = ts - timedelta(minutes=self.pace_minutes(s)) + timedelta(minutes=15)
-                self.set_meta(last_run_at=retry.isoformat())
-                self.emit("scout", "⏳ AI की फ्री लिमिट भरी है — 15 मिनट बाद फिर कोशिश करेगा", "warn")
+            if ai_dead and not manual:
+                # AI quota full: retry sooner than the normal gap, but back off (15 → 30 → 60 → 120 min) while the
+                # free limits stay full, so the blog doesn't hammer the AI all night and resumes by itself
+                strikes = int(self.meta().get("ai_strikes", 0)) + 1
+                wait = min(15 * 2 ** (strikes - 1), 120)
+                retry = ts - timedelta(minutes=self.pace_minutes(s)) + timedelta(minutes=wait)
+                self.set_meta(last_run_at=retry.isoformat(), ai_strikes=strikes, ai_slow_until=(ts + timedelta(minutes=wait)).isoformat())
+                self.emit("scout", f"⏳ AI की फ्री लिमिट भरी है — {wait} मिनट बाद फिर कोशिश करेगा", "warn")
+        if written and self.meta().get("ai_strikes"):
+            self.set_meta(ai_strikes=0, ai_slow_until=None)
 
         for st in self.state["agents"].values():
             if st["status"] == "working":
@@ -322,6 +357,7 @@ class Engine:
             self.emit("scout", f"📝 सिर्फ़ आपकी लिस्ट से: {len(queue)} टॉपिक")
             return queue
         trends = research.discover_topics(s)
+        self.refresh_trends(s, [t for t in trends if t.get("traffic") or t.get("source") != "google_news"])
         top = ", ".join(f"{t['topic']} ({t['traffic']:,}+)" if t["traffic"] else t["topic"] for t in trends[:8])
         self.emit("scout", f"📈 टॉप ट्रेंड्स: {top}", "info", {"topics": [
             {"topic": t["topic"], "traffic": t["traffic"]} for t in trends[:25]]})
@@ -443,6 +479,8 @@ class Engine:
             "status_note": why if why not in (None, "due") else None,
             "per_hour": round(s["posts_per_run"] * max(1, len(s.get("languages") or [1])) * 60 / self.pace_minutes(s), 2),
             "per_day_est": min(s["max_posts_per_day"],
-                               int(s["posts_per_run"] * max(1, len(s.get("languages") or [1])) * ((s["active_to"] - s["active_from"]) % 24 or 24) * 60 / s["interval_minutes"])),
+                               int(s["posts_per_run"] * max(1, len(s.get("languages") or [1])) * ((s["active_to"] - s["active_from"]) % 24 or 24) * 60 / self.pace_minutes(s))),
             "now": t.isoformat(),
+            "ai_strikes": int(self.meta().get("ai_strikes", 0) or 0),
+            "trends_at": (self.store.get("live_trends") or {}).get("at"),
         }

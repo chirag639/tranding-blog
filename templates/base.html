@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}{% if not is_home %} | {{ cfg.site_name }}{% endif %}</title>
 <meta name="description" content="{{ description }}">
+{% if page_keywords or keywords %}<meta name="keywords" content="{{ page_keywords or keywords }}">{% endif %}
 <link rel="canonical" href="{{ url }}">
 {% if noindex %}<meta name="robots" content="noindex">{% else %}<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">{% endif %}
 <meta property="og:site_name" content="{{ cfg.site_name }}">
@@ -44,8 +45,8 @@
     <a href="{{ base }}/latest/">ताज़ा</a>{% for k, v in nav.items() %}<a href="{{ base }}/category/{{ k }}/">{{ v }}</a>{% endfor %}<a href="{{ base }}/english/">English</a>
   </div></nav>
 </header>
-{% if ticker %}<div class="ticker"><div class="wrap"><b>ब्रेकिंग</b><div class="tk-track"><div class="tk-move">{% for t in ticker %}<a href="{{ base }}/{{ t.slug }}/">{{ t.title }}</a>{% endfor %}</div></div></div></div>{% endif %}
-{% if trending %}<div class="trend wrap"><b>ट्रेंडिंग:</b>{% for t in trending %}<a href="{{ base }}/search/?q={{ t|urlencode }}">#{{ t }}</a>{% endfor %}</div>{% endif %}
+{% if ticker %}<div class="ticker" aria-label="ब्रेकिंग न्यूज़"><div class="wrap"><b class="tk-label"><i class="tk-dot"></i>ब्रेकिंग</b><div class="tk-track"><div class="tk-move" style="--tk-dur:{{ 8 * ticker|length }}s">{% for round in (1, 2) %}{% for t in ticker %}<a href="{{ base }}/{{ t.slug }}/"{% if round == 2 %} tabindex="-1" aria-hidden="true"{% endif %}>{{ t.title }}</a>{% endfor %}{% endfor %}</div></div></div></div>{% endif %}
+{% if trending %}<div class="trendbar" aria-label="ट्रेंडिंग टॉपिक"><div class="wrap"><span class="tb-label">ट्रेंडिंग</span><div class="tk-track"><div class="tk-move tb-move" style="--tk-dur:{{ 6 * trending|length }}s">{% for round in (1, 2) %}{% for t in trending %}<a href="{{ base }}/{% if t.slug %}{{ t.slug }}/{% else %}search/?q={{ t.label|urlencode }}{% endif %}"{% if round == 2 %} tabindex="-1" aria-hidden="true"{% endif %}>{{ t.label }}</a>{% endfor %}{% endfor %}</div></div></div></div>{% endif %}
 <main class="wrap">
 {% block content %}{% endblock %}
 </main>
@@ -56,6 +57,7 @@
       <div><p class="f-h">खबरें</p><p class="f-list"><a href="{{ base }}/latest/">ताज़ा खबरें</a>{% for k, v in nav.items() %}<a href="{{ base }}/category/{{ k }}/">{{ v }}</a>{% endfor %}<a href="{{ base }}/hindi/">हिंदी</a><a href="{{ base }}/english/">English</a></p></div>
       <div><p class="f-h">जानकारी</p><p class="f-list"><a href="{{ base }}/about/">हमारे बारे में</a><a href="{{ base }}/contact/">संपर्क</a><a href="{{ base }}/editorial-policy/">एडिटोरियल पॉलिसी</a><a href="{{ base }}/privacy-policy/">प्राइवेसी पॉलिसी</a><a href="{{ base }}/disclaimer/">डिस्क्लेमर</a><a href="{{ base }}/terms/">नियम और शर्तें</a><a href="{{ base }}/feed.xml">RSS</a></p></div>
     </div>
+    {% if trending %}<p class="f-topics"><span>ट्रेंडिंग टॉपिक:</span>{% for t in trending %}<a href="{{ base }}/{% if t.slug %}{{ t.slug }}/{% else %}search/?q={{ t.label|urlencode }}{% endif %}">{{ t.label }}</a>{% endfor %}</p>{% endif %}
     <p class="copy">© {{ year }} {{ cfg.site_name }}</p>
   </div>
 </footer>

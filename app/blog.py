@@ -149,8 +149,62 @@ def popular(posts, n=6):
     return out
 
 
-def trending_tags(posts, n=8):
-    """Most used tags in the last day's posts (falls back to the newest posts)."""
+LIVE_TRENDS = {"topics": [], "at": ""}
+
+
+def set_live_trends(topics, at=""):
+    """Current Google Trends topics (refreshed every hour by the engine)."""
+    LIVE_TRENDS["topics"] = [t for t in topics if t][:15]
+    LIVE_TRENDS["at"] = at
+
+
+ACRONYMS = {"ipl", "odi", "bcci", "icc", "isro", "upsc", "ssc", "rrb", "ntpc", "bjp", "t20", "t20i", "gst", "gta", "ind",
+            "sl", "sa", "aus", "eng", "nz", "pak", "ban", "wi", "cbse", "neet", "jee", "rbi", "sbi", "ai", "ufc", "wwe",
+            "nba", "nfl", "fifa", "uefa", "psl", "bbl", "ifl", "isl", "ott", "ipo", "upi", "pm", "cm", "us", "uk", "uae",
+            "ssc", "ctet", "hpsc", "bpsc", "uppsc", "rpsc", "kkr", "csk", "rcb", "mi", "srh", "dc", "lsg", "gt", "pbks", "rr"}
+
+
+def _pretty(t):
+    t = re.sub(r"\s+", " ", t).strip(" #")
+    out = []
+    for w in t.split(" "):
+        lw = w.lower()
+        if not w.isascii() or w.isupper():
+            out.append(w)
+        elif lw in ACRONYMS:
+            out.append(w.upper())
+        elif lw in ("vs", "v", "and", "of", "the", "in", "on", "ka", "ki", "ke", "aur"):
+            out.append(lw if out else w[:1].upper() + w[1:])
+        else:
+            out.append(w[:1].upper() + w[1:])
+    return " ".join(out)
+
+
+def _post_for(posts, topic):
+    words = [w for w in re.findall(r"\w+", topic.lower()) if len(w) > 1]
+    if not words:
+        return None
+    for p in posts[:300]:
+        hay = (p["title"] + " " + " ".join(p.get("tags", []))).lower()
+        if sum(w in hay for w in words) >= max(1, int(len(words) * 0.7 + 0.5)):
+            return p["slug"]
+    return None
+
+
+def trending_tags(posts, n=12):
+    """What India is searching right now (Google Trends, refreshed hourly), then the most used tags of the
+    last day's posts. Each item links to our article on it when there is one."""
+    out, seen = [], set()
+
+    def add(label):
+        k = re.sub(r"\W+", " ", label.lower()).strip()
+        if not k or k in seen or not (2 < len(k) < 60):
+            return
+        seen.add(k)
+        out.append({"label": _pretty(label), "slug": _post_for(posts, label)})
+
+    for t in LIVE_TRENDS["topics"]:
+        add(t)
     cut = (now() - timedelta(hours=24)).isoformat()
     recent = [p for p in posts[:200] if p.get("date", "") >= cut] or posts[:30]
     count, label = {}, {}
@@ -160,7 +214,19 @@ def trending_tags(posts, n=8):
             if 2 < len(k) < 40:
                 count[k] = count.get(k, 0) + 1
                 label.setdefault(k, t.strip())
-    return [label[k] for k, _ in sorted(count.items(), key=lambda x: -x[1])[:n]]
+    for k, _ in sorted(count.items(), key=lambda x: -x[1]):
+        add(label[k])
+    return out[:n]
+
+
+def seo_keywords(trending, extra=()):
+    words, seen = [], set()
+    for w in list(extra) + [t["label"] for t in trending]:
+        k = w.strip().lower()
+        if k and k not in seen:
+            seen.add(k)
+            words.append(w.strip())
+    return ", ".join(words[:20])
 
 
 def today_label():
@@ -169,9 +235,10 @@ def today_label():
 
 
 def ctx(s, base, posts):
-    return {"cfg": s, "base": base, "year": now().year, "nav": s["categories"], "ga_id": s.get("ga_id"),
+    trending = trending_tags(posts)
+    return {"keywords": seo_keywords(trending), "cfg": s, "base": base, "year": now().year, "nav": s["categories"], "ga_id": s.get("ga_id"),
             "gsc": s.get("google_site_verification"), "bing": s.get("bing_site_verification"), "latest": posts[:6],
-            "ticker": posts[:8], "trending": trending_tags(posts), "popular": popular(posts),
+            "ticker": posts[:10], "trending": trending, "popular": popular(posts),
             "today": today_label()}
 
 
@@ -226,7 +293,7 @@ def render_post(s, base, posts, p):
     switch, hl = language_links(p, {x["slug"]: x for x in posts[:600]})
     return env.get_template("post.html").render(
         T=LABELS.get(lang, LABELS["hi"]), page_lang=LANG_META.get(lang, (lang,))[0], switch=switch, langs=hl,
-        **ctx(s, base, posts), post=p, body_html=body_html, toc=list(toc), cat_name=cat_name, url=url, image=image,
+        **ctx(s, base, posts), page_keywords=", ".join(p.get("tags", [])[:12]), post=p, body_html=body_html, toc=list(toc), cat_name=cat_name, url=url, image=image,
         ld=ld, title=p["title"], description=p["description"], og_type="article",
         hero=figure(imgs[0], eager=True) if imgs else "",
         ad_bottom=ad_unit(s, "in_article_bottom"), related=related(p, posts),
@@ -254,13 +321,14 @@ def render_list(s, base, posts, items, path, page, heading, desc, noindex=False,
     if is_home:   # home: top stories + one block per category; the full list lives at /latest/
         chunk, pages = items[:8], 1
     page_path = path if page == 1 else f"{path}page/{page}/"
+    c = ctx(s, base, posts)
     return env.get_template("list.html").render(
-        **ctx(s, base, posts), posts=chunk, heading=heading, title=s["site_name"] if is_home else heading,
+        **c, posts=chunk, heading=heading, title=s["site_name"] if is_home else heading,
         description=desc, url=base + page_path, page=page, pages=pages, path=path, og_type="website",
         is_home=is_home, image=f"{base}/og-default.jpg", noindex=noindex, query=query,
         sections=home_sections(s, posts, chunk) if is_home else [],
         ld=[{"@context": "https://schema.org", "@type": "WebSite", "name": s["site_name"], "url": base + "/",
-             "inLanguage": s["language"],
+             "inLanguage": s["language"], "keywords": c["keywords"],
              "potentialAction": {"@type": "SearchAction", "target": base + "/search/?q={search_term_string}",
                                  "query-input": "required name=search_term_string"}}] if path == "/" else [])
 

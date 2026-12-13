@@ -152,7 +152,8 @@ function renderStats(st) {
   const s = OV.settings;
   $("#kToday").textContent = st.today; $("#kTodayCap").textContent = `लिमिट ${s.max_posts_per_day}/दिन`;
   $("#k24").textContent = st.last24; $("#kTotal").textContent = fmtInt(st.total);
-  $("#kSpeed").textContent = st.per_hour + "/घंटा"; $("#kSpeedDay").textContent = `≈ ${st.per_day_est} पोस्ट/दिन`;
+  $("#kSpeed").textContent = st.per_hour + "/घंटा";
+  $("#kSpeedDay").textContent = st.ai_strikes ? `⏳ AI लिमिट भरी — धीमी रफ़्तार (${Math.min(15 * 2 ** (st.ai_strikes - 1), 120)} मिनट बाद कोशिश)` : `≈ ${st.per_day_est} पोस्ट/दिन`;
 
   serverSkew = new Date(st.now).getTime() - Date.now();
   window._next = st.next_run_at; window._note = st.status_note;
