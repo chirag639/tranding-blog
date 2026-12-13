@@ -20,7 +20,15 @@ from .store import Store
 from .views import Views
 
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
-SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+def _stable_secret():
+    """Login cookie key. Without SECRET_KEY it is derived from the admin password + DB address, so a restart
+    (Render free plan sleeps a lot) does not log the owner out. Changing the password still logs everyone out."""
+    import hashlib
+    base = (os.getenv("ADMIN_PASSWORD") or "") + "|" + (os.getenv("MONGODB_URI") or "")
+    return hashlib.sha256(("tranding-blog-session|" + base).encode()).hexdigest() if base.strip("|") else secrets.token_hex(32)
+
+
+SECRET_KEY = os.getenv("SECRET_KEY") or _stable_secret()
 CRON_KEY = os.getenv("CRON_KEY", "")
 OG_DIR = Path(os.getenv("OG_CACHE", "/tmp/og-cache"))
 
