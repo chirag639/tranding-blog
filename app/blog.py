@@ -197,16 +197,19 @@ def _pretty(t):
     return " ".join(out)
 
 
+WORDS = re.compile(r"[\w\u0900-\u097F]+")   # keeps Hindi words whole (\w alone splits them at vowel signs)
+
+
 def _post_for(posts, topic):
     """Our newest article that best covers a trending search (None if no good match)."""
-    words = [w for w in re.findall(r"\w+", topic.lower()) if len(w) > 1 and w not in STOP]
+    words = [w for w in WORDS.findall(topic.lower()) if len(w) > 1 and w not in STOP]
     if not words or all(w.isdigit() for w in words):
         return None
     need = len(words) if len(words) <= 2 else max(2, int(len(words) * 0.7 + 0.5))
     best, best_n = None, 0
     for p in posts[:300]:
-        title = set(re.findall(r"\w+", p["title"].lower()))
-        hay = title | set(re.findall(r"\w+", " ".join(p.get("tags", [])).lower()))
+        title = set(WORDS.findall(p["title"].lower()))
+        hay = title | set(WORDS.findall(" ".join(p.get("tags", [])).lower()))
         hits = [w for w in words if w in hay]
         n = len(hits) + sum(w in title for w in words) * 0.5      # a title match counts a bit more
         if len(hits) >= need and any(not w.isdigit() for w in hits) and n > best_n:
