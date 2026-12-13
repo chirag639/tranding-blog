@@ -184,7 +184,22 @@ PROVIDERS = {
 }
 
 
+def _clean_env():
+    """Keys pasted into Render often carry a space or newline — that breaks the HTTP header. Strip them."""
+    for var in ("XAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY",
+                "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "XAI_MODEL", "GEMINI_MODEL", "GROQ_MODEL"):
+        v = os.environ.get(var)
+        if v is not None:
+            v = v.strip().strip('"').strip("'").strip()
+            if v.lower().startswith("bearer "):
+                v = v[7:].strip()
+            if "=" in v and v.split("=", 1)[0].strip().upper() == var:   # pasted "XAI_API_KEY=xai-..."
+                v = v.split("=", 1)[1].strip()
+            os.environ[var] = v
+
+
 def available() -> list[str]:
+    _clean_env()
     if os.getenv("MOCK_LLM") == "1":
         return ["mock"]
     order = [p.strip() for p in os.getenv("LLM_ORDER", "xai,gemini,groq,openrouter,anthropic,custom").split(",")]
