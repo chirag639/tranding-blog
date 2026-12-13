@@ -183,7 +183,7 @@ def api_llm_check(request: Request):
     os.environ["LLM_ORDER"] = S()["llm_order"]
     res = llm.check_all()
     if not res:
-        return {"ok": False, "error": "कोई AI key नहीं मिली — Render → Environment में XAI_API_KEY / GEMINI_API_KEY / GROQ_API_KEY डालें"}
+        return {"ok": False, "error": "कोई AI key नहीं मिली — Render → Environment में GROQ_API_KEY (फ्री) डालें; और भी फ्री: GEMINI_API_KEY, MISTRAL_API_KEY, OPENROUTER_API_KEY"}
     for name, r in res.items():
         engine.emit("writer", f"🧪 AI चेक {name}: " + (f"✅ चल रहा है ({r.get('model')})" if r["ok"] else f"❌ {r['error'][:160]}"),
                     "ok" if r["ok"] else "warn")

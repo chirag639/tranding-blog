@@ -75,10 +75,10 @@ def build_prompt(r: dict, cfg: dict, today: str, feedback: str = "") -> str:
     if r.get("traffic"):
         lines.append(f"Approx. searches in last 24h ({cfg['geo']}): {r['traffic']:,}+")
     lines.append("\n=== Latest news coverage (headline | source | snippet) ===")
-    for n in r["news"]:
-        lines.append(f"- {n['title']} | {n.get('source', '')} | {n.get('snippet', '')[:300]}")
-    for t in r["full_texts"]:
-        lines.append(f"\n=== Full article: {t['title']} ({t['source']}) ===\n{t['text']}")
+    for n in r["news"][:10]:
+        lines.append(f"- {n['title']} | {n.get('source', '')} | {n.get('snippet', '')[:200]}")
+    for t in r["full_texts"][:3]:
+        lines.append(f"\n=== Full article: {t['title']} ({t['source']}) ===\n{t['text'][:2200]}")
     if r.get("background"):
         lines.append(f"\n=== Background (encyclopedia) ===\n{r['background']}")
     lang = cfg.get("_lang") or cfg.get("language", "hi")

@@ -17,7 +17,7 @@ DEFAULTS = {
     "language": "hi",
     "languages": ["en", "hi", "hinglish"],
     "geo": "IN",
-    "llm_order": "xai,gemini,groq,openrouter,anthropic,custom",
+    "llm_order": "groq,gemini,mistral,openrouter,cerebras,custom,anthropic,xai",
     "blocked_keywords": [
         "death", "dies", "died", "dead", "murder", "killed", "rape", "suicide", "porn", "nude", "leaked video", "mms",
         "मौत", "निधन", "हत्या", "बलात्कार", "आत्महत्या", "मर्डर",
@@ -58,12 +58,19 @@ INT_FIELDS = {"posts_per_run": (1, 10), "interval_minutes": (10, 1440), "max_pos
               "skip_topic_if_covered_within_days": (1, 30), "posts_per_page": (5, 50)}
 
 
+OLD_LLM_ORDERS = {"xai,gemini,groq,openrouter,anthropic,custom", "gemini,groq,openrouter,anthropic,custom",
+                  "gemini,groq,openrouter,anthropic", ""}
+
+
 def load(store) -> dict:
     s = dict(DEFAULTS)
     s.update(store.get("settings", {}) or {})
     if os.getenv("SITE_URL") and not s.get("site_url"):
         s["site_url"] = os.environ["SITE_URL"]
     s["site_url"] = (s.get("site_url") or "").rstrip("/")
+    # old saved AI order (Grok/Gemini first) -> free Groq first, paid last
+    if (s.get("llm_order") or "").replace(" ", "") in OLD_LLM_ORDERS:
+        s["llm_order"] = DEFAULTS["llm_order"]
     s["custom_ads"] = {**DEFAULTS["custom_ads"], **(s.get("custom_ads") or {})}
     # Byline follows the site name unless a custom author name was saved
     author = dict(DEFAULTS["author"], **(s.get("author") or {}))
