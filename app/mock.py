@@ -31,6 +31,8 @@ def mock_article(prompt: str) -> str:
 {topic}, {topic} news, {topic} latest, {topic} kya hai
 @@CATEGORY@@
 news
+@@ENTITIES@@
+{topic}
 @@IMAGES@@
 city street rain | बारिश वाली सड़क
 newspaper on table | अख़बार

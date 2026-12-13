@@ -100,6 +100,28 @@ def inject_photos(body_html, imgs):
     return body_html
 
 
+def video_block(v):
+    """YouTube's own player (privacy-enhanced mode), loaded only when the reader scrolls to it."""
+    if not v or not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", v.get("id", "")):
+        return ""
+    from html import escape as h
+    return (f'<figure class="video"><div class="video-box"><iframe src="https://www.youtube-nocookie.com/embed/{v["id"]}" '
+            f'title="{h(v.get("title", ""))}" loading="lazy" allowfullscreen '
+            f'allow="accelerometer; encrypted-media; gyroscope; picture-in-picture"></iframe></div>'
+            f'<figcaption>{h(v.get("title", ""))} <span>🎬 YouTube / {h(v.get("channel", ""))}</span></figcaption></figure>')
+
+
+def inject_video(body_html, v):
+    """Put the video before the 3rd <h2> (or at the end of a short article)."""
+    block = video_block(v)
+    if not block:
+        return body_html
+    heads = [m.start() for m in re.finditer(r"<h2", body_html)]
+    if len(heads) >= 3:
+        return body_html[:heads[2]] + block + body_html[heads[2]:]
+    return body_html + block
+
+
 def related(post, posts, n=6):
     tags = {t.lower() for t in post.get("tags", [])}
     scored = []
@@ -181,7 +203,7 @@ def render_post(s, base, posts, p):
     cat_name = s["categories"].get(p["category"], p["category"])
     body_html, toc = md_to_html(p["body"])
     imgs = p.get("images") or []
-    body_html = inject_ads(inject_photos(body_html, imgs[1:]), s)
+    body_html = inject_ads(inject_video(inject_photos(body_html, imgs[1:]), p.get("video")), s)
     url, card = f"{base}/{p['slug']}/", f"{base}/og/{p['slug']}.jpg"
     image = imgs[0]["url"] if imgs else card
     publisher = {"@type": "Organization", "name": s["site_name"], "url": base + "/",

@@ -171,12 +171,15 @@ def _gemini_discover():
 
 
 def _groq_call(model, system, prompt):
+    # Groq's free tier counts prompt + max_tokens against 8,000 tokens per minute. A long research prompt left
+    # too little room for the article, so trim the research until at least ~4,500 tokens are free for writing.
+    for _ in range(3):
+        if _budget("groq", system, prompt) >= 4500 or len(prompt) < 4000:
+            break
+        prompt = _shrink(prompt)
     go = lambda mt: _openai_compatible("https://api.groq.com/openai/v1", os.environ["GROQ_API_KEY"], model, system,
                                        prompt, max_tokens=mt, extra=_reasoning(model))
-    try:
-        return go(7000)
-    except TooLarge:   # Groq counted max_tokens against the 8K/minute limit -> ask for only what fits
-        return go(_budget("groq", system, prompt))
+    return go(_budget("groq", system, prompt, cap=7000))
 
 
 def _mistral_call(model, system, prompt):
@@ -286,7 +289,7 @@ def _with_models(provider, call, discover=None):
                         waits[m] = 3 * 3600
                         log(f"  ⏳ {provider}/{m}: आज की फ्री लिमिट खत्म — 3 घंटे के लिए छोड़ा, अगला मॉडल…")
                         continue
-                    if e.wait <= 25 and not _NO_WAIT["on"]:
+                    if e.wait <= 70 and not _NO_WAIT["on"]:
                         log(f"  ⏳ {provider}/{m}: प्रति-मिनट लिमिट, {e.wait:.0f} सेकंड रुककर दोबारा…")
                         time.sleep(e.wait + 1)
                         try:
@@ -387,8 +390,16 @@ def _check_all(out):
             out[name] = {"ok": bool(text.strip()), "model": _working.get(name, os.getenv(ENV_MODEL.get(name, ""), "")),
                          "reply": text.strip()[:40]}
         except Exception as e:
-            out[name] = {"ok": False, "error": str(e)[:300]}
+            out[name] = {"ok": False, "error": redact(str(e))[:300]}
     return out
+
+
+_SECRET = re.compile(r"(Bearer\s+|key=|api[_-]?key[\"':=\s]+)[A-Za-z0-9_\-\.]{12,}|\b(?:xai|gsk|sk|AIza)[-_A-Za-z0-9]{16,}")
+
+
+def redact(text: str) -> str:
+    """Hide API keys that some error messages echo back."""
+    return _SECRET.sub(lambda m: (m.group(1) or "") + "***", text or "")
 
 
 def complete(system: str, prompt: str) -> tuple[str, str]:
@@ -410,8 +421,8 @@ def complete(system: str, prompt: str) -> tuple[str, str]:
                     return text, name
                 raise LLMError("empty response")
             except Exception as e:
-                errors.append(f"{name}: {str(e)[:160]}")
-                log(f"  LLM {name} failed: {str(e)[:200]}")
+                errors.append(f"{name}: {redact(str(e))[:160]}")
+                log(f"  LLM {name} failed: {redact(str(e))[:200]}")
                 if isinstance(e, RateLimited) or "429" in str(e) or "quota" in str(e).lower() or "कोई चालू मॉडल" in str(e):
                     break  # out of quota -> next provider immediately
                 time.sleep(5)

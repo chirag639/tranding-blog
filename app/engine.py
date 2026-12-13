@@ -93,12 +93,22 @@ class Engine:
         day = now().date().isoformat()
         return sum(1 for p in self.store.posts() if p["date"].startswith(day))
 
+    def pace_minutes(self, s):
+        """Gap between runs. If the chosen interval would use up the daily post limit early (then the blog sits
+        silent for hours), the runs are spread evenly over the active hours instead."""
+        langs = max(1, len([l for l in s.get("languages") or [] if l in writer.LANGS]) or 1)
+        per_run = max(1, s["posts_per_run"]) * langs
+        a, b = s["active_from"], s["active_to"]
+        active_min = ((b - a) % 24 or 24) * 60
+        runs_allowed = max(1, s["max_posts_per_day"] // per_run)
+        return max(s["interval_minutes"], int(active_min / runs_allowed))
+
     def next_run_at(self, s=None):
         s = s or settings_mod.load(self.store)
         last = self.meta().get("last_run_at")
         if not last:
             return now()
-        return datetime.fromisoformat(last) + timedelta(minutes=s["interval_minutes"])
+        return datetime.fromisoformat(last) + timedelta(minutes=self.pace_minutes(s))
 
     def in_active_hours(self, s, t=None):
         h = (t or now()).hour
@@ -232,9 +242,12 @@ class Engine:
             if s["images_per_post"] > 0:
                 self.work("photo", "फ्री फ़ोटो ढूँढ रहा है…")
                 queries = next((a.get("image_queries") for a in arts.values() if a.get("image_queries")), None) or [[name, name]]
+                entities = (arts.get("en") or first).get("entities") or next(
+                    (a.get("entities") for a in arts.values() if a.get("entities")), [])
                 used = {img["id"] for p in self.store.posts()[:300] for img in (p.get("images") or [])}
                 try:
-                    images = photos.find_images(queries, s["images_per_post"], used, topic=name, lang=s["language"])
+                    images = photos.find_images(queries, s["images_per_post"], used, topic=name, lang=s["language"],
+                                                entities=entities)
                 except Exception as e:
                     self.emit("photo", f"फ़ोटो नहीं मिली: {str(e)[:120]}", "warn")
                 if images:
@@ -242,7 +255,15 @@ class Engine:
                     self.emit("photo", f"✅ {len(images)} फ़ोटो चुनी ({srcs})", "ok")
                 else:
                     self.emit("photo", "फ़ोटो नहीं मिली — टाइटल वाली इमेज लगेगी", "warn")
-            self.flow("photo", "publisher", f"{len(arts)} लेख + {len(images)} फ़ोटो")
+            video = None
+            if os.getenv("YOUTUBE_API_KEY"):
+                try:
+                    video = photos.find_video(name, (arts.get("en") or first).get("keyword") or name)
+                    if video:
+                        self.emit("photo", f"🎬 वीडियो मिला: {video['title'][:70]} ({video['channel']})", "ok")
+                except Exception as e:
+                    self.emit("photo", f"वीडियो नहीं मिला: {str(e)[:120]}", "warn")
+            self.flow("photo", "publisher", f"{len(arts)} लेख + {len(images)} फ़ोटो" + (" + वीडियो" if video else ""))
 
             # ---- publish: English gets the plain slug, others get -hindi / -hinglish
             self.work("publisher", "वेबसाइट पर पब्लिश कर रहा है…")
@@ -256,6 +277,8 @@ class Engine:
                     self.emit("publisher", "आज की पोस्ट लिमिट पूरी — बाकी भाषा नहीं डाली", "warn")
                     break
                 a["images"] = [dict(i, alt=i.get("alt", "")) for i in images]
+                if video:
+                    a["video"] = video
                 a.update({"slug": slugs[lang], "lang": lang, "group": group, "alternates": slugs, "topic": name,
                           "date": ts.isoformat(), "updated": ts.isoformat(), "traffic": r["traffic"], "sources": sources})
                 self.store.save_post(a)
@@ -276,6 +299,10 @@ class Engine:
             self._indexnow(s, written)
         elif not self.stop_flag.is_set():
             self.emit("scout", "इस रन में कोई नई पोस्ट नहीं बनी", "warn")
+            if ai_dead and not manual:   # AI quota full: try again in 15 minutes, not after the whole gap
+                retry = ts - timedelta(minutes=self.pace_minutes(s)) + timedelta(minutes=15)
+                self.set_meta(last_run_at=retry.isoformat())
+                self.emit("scout", "⏳ AI की फ्री लिमिट भरी है — 15 मिनट बाद फिर कोशिश करेगा", "warn")
 
         for st in self.state["agents"].values():
             if st["status"] == "working":
@@ -414,7 +441,7 @@ class Engine:
             "providers": providers,
             "next_run_at": nra.isoformat(),
             "status_note": why if why not in (None, "due") else None,
-            "per_hour": round(s["posts_per_run"] * max(1, len(s.get("languages") or [1])) * 60 / s["interval_minutes"], 2),
+            "per_hour": round(s["posts_per_run"] * max(1, len(s.get("languages") or [1])) * 60 / self.pace_minutes(s), 2),
             "per_day_est": min(s["max_posts_per_day"],
                                int(s["posts_per_run"] * max(1, len(s.get("languages") or [1])) * ((s["active_to"] - s["active_from"]) % 24 or 24) * 60 / s["interval_minutes"])),
             "now": t.isoformat(),

@@ -214,8 +214,10 @@ function schedSummary() {
   const a = +$("#active_from").value, b = +$("#active_to").value, hrs = ((b - a + 24) % 24) || 24;
   const perDay = Math.min(mx, Math.floor(n * hrs * 60 / iv));
   const ivTxt = $("#interval_minutes").selectedOptions[0]?.textContent || iv + " मिनट";
+  const pace = Math.max(iv, Math.floor(hrs * 60 / Math.max(1, Math.floor(mx / n))));
+  const spread = pace > iv ? `<br>लिमिट सुबह ही खत्म न हो, इसलिए पोस्ट पूरे दिन में बँटेंगी: असल में <b>लगभग हर ${pace} मिनट</b> एक रन होगा।` : "";
   $("#schedSummary").innerHTML = `<b>${ivTxt}</b> एजेंट जागेगा और <b>${n} पोस्ट</b> डालेगा — रोज़ <b>${String(a).padStart(2, "0")}:00 से ${String(b).padStart(2, "0")}:00</b> तक।
-    यानी लगभग <b>${perDay} पोस्ट/दिन</b> (रोज़ की लिमिट ${mx})।`;
+    यानी लगभग <b>${perDay} पोस्ट/दिन</b> (रोज़ की लिमिट ${mx})।${spread}`;
 }
 CONTROL.forEach(k => $("#" + k)?.addEventListener("input", schedSummary));
 $$("#langBoxes input").forEach(c => c.addEventListener("change", schedSummary));
@@ -360,7 +362,7 @@ setInterval(() => { if ($("#view-views").classList.contains("active")) loadViews
 setInterval(() => { if (!$("#view-views").classList.contains("active")) loadViews(); }, 60000);
 
 function renderSystem() {
-  const k = OV.keys, names = {xai: "Grok (xAI)", gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom", pexels: "Pexels (ऑप्शनल)"};
+  const k = OV.keys, names = {xai: "Grok (xAI)", gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", anthropic: "Claude", custom: "Custom", pexels: "Pexels फ़ोटो (ऑप्शनल)", youtube: "YouTube वीडियो (ऑप्शनल)"};
   $("#keys").innerHTML = "<span class='muted' style='font-size:13px'>AI keys (Render में डाली जाती हैं):</span>" +
     Object.entries(k).map(([n, ok]) => `<span class="key ${ok ? "yes" : ""}">${ok ? "✅" : "⚪"} ${names[n]}</span>`).join("");
   $("#system").innerHTML = `

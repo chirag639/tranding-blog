@@ -47,8 +47,14 @@ FORMAT = """Output format (keep the @@ markers exactly, nothing before the first
 <5-8 related search phrases, comma separated>
 @@CATEGORY@@
 <exactly one of: {categories}>
+@@ENTITIES@@
+<2-4 lines: the exact English Wikipedia article title of each main person, team, organisation, place, event or product
+this story is about, most important first (e.g. "Shadab Khan", "Melbourne Stars", "Big Bash League"). Only names that
+appear in the notes. Nothing generic.>
 @@IMAGES@@
-<3 lines, each: english stock-photo search phrase (2-5 words, a generic scene/place/object that fits the article — NEVER a person's name, brand logo or team badge) | short alt text in the article language>
+<3 lines, each: english photo search phrase (2-5 words) for a real scene that matches THIS story's subject — e.g. for a
+cricket match "cricket stadium crowd night", for an exam result "students checking exam results", for a phone launch
+"smartphone in hand" — NEVER a person's name, brand logo or team badge | short alt text in the article language>
 @@EXCERPT@@
 <2 sentence summary>
 @@BODY@@
@@ -117,6 +123,8 @@ def parse(text: str) -> dict:
         "body": body,
         "faq": faq,
         "image_queries": images[:4],
+        "entities": [e.strip().strip('"-*• ').strip() for e in parts.get("ENTITIES", "").splitlines()
+                     if 2 < len(e.strip().strip('"-*• ')) < 80][:4],
     }
 
 
@@ -156,10 +164,19 @@ def write_article(r: dict, cfg: dict, today: str, lang: str | None = None) -> di
         if not a["slug"]:
             a["slug"] = ascii_slug(r["topic"]) or f"trend-{abs(hash(r['topic'])) % 10**6}"
         problems = quality_problems(a, cfg)
+        # Free AI models on a token budget often stop a little short. On the last try, a complete, well-structured
+        # article that reaches 3/4 of the word target is published rather than thrown away.
+        if attempt == 1 and problems and all(x.startswith("too short") for x in problems) \
+                and word_count(a["body"]) >= int(cfg["min_words"] * 0.75):
+            log(f"  draft {attempt + 1}: {word_count(a['body'])} शब्द — लक्ष्य से थोड़ा कम, पर पूरा लेख है, इसलिए पास")
+            problems = []
         if not problems:
             a["provider"] = provider
             a["word_count"] = word_count(a["body"])
             return a
         feedback = "; ".join(problems)
+        if any(x.startswith("too short") for x in problems):
+            feedback += (f". Write at least {cfg['min_words'] + 150} words: add more explanation, background and "
+                         f"'what it means for readers' in every section (only facts from the notes)")
         log(f"  draft {attempt + 1} rejected: {feedback}")
     return None

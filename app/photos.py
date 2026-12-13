@@ -59,7 +59,7 @@ def _words(t):
     return {w for w in re.findall(r"\w+", t) if len(w) > 1}
 
 
-def wikipedia_lead(topic, lang):
+def wikipedia_lead(topic, lang, quiet=False):
     """Main photo of the topic's own Wikipedia article (e.g. the stadium, the phone, the person in the news)."""
     for wl in ([lang, "en"] if lang != "en" else ["en"]):
         try:
@@ -73,6 +73,8 @@ def wikipedia_lead(topic, lang):
             if not tw or len(tw & pw) / len(pw or {1}) < 0.5:   # wiki page must really be about this topic
                 continue
             d = requests.get(f"https://{wl}.wikipedia.org/api/rest_v1/page/summary/{quote(title)}", headers=UA, timeout=20).json()
+            if d.get("type") == "disambiguation":   # "Shadab (disambiguation)" pages have no real subject photo
+                continue
             src = (d.get("originalimage") or {}).get("source", "")
             if "/wikipedia/commons/" not in src:        # local (non-free / fair-use) file → skip
                 continue
@@ -141,16 +143,33 @@ def _openverse(query, n):
 SOURCES = (_commons, _openverse, _pexels)
 
 
-def find_images(queries, n, used_ids=(), topic=None, lang="hi"):
-    """queries: [(english_search_phrase, alt_text)], returns up to n distinct photos."""
+def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=()):
+    """Photos that really match the story, best first:
+    1. the Wikipedia photo of each main person/team/place/product named in the story (free Commons licence)
+    2. the Wikipedia photo of the trending topic itself
+    3. scene photos for the writer's search phrases (Commons, Openverse, Pexels)
+    queries: [(english_search_phrase, alt_text)]. Returns up to n distinct photos."""
     used = set(used_ids)
-    picked = []
-    if topic and n > 0:
-        lead = wikipedia_lead(topic, lang)
-        if lead and lead["id"] not in used:
-            lead["alt"] = lead.get("wiki_title") or topic
-            used.add(lead["id"])
+    picked, ids = [], set()
+    # The same player/team may be in many posts, so their photo may repeat across posts (never twice in one post).
+    for name in [e for e in (entities or []) if e][:4]:
+        if len(picked) >= max(1, n - 1):      # keep at least one slot for a scene photo
+            break
+        try:
+            lead = wikipedia_lead(name, "en")
+        except Exception:
+            lead = None
+        if lead and lead["id"] not in ids:
+            lead["alt"] = lead.get("wiki_title") or name
+            ids.add(lead["id"])
             picked.append(lead)
+    if topic and n > 0 and len(picked) < n:
+        lead = wikipedia_lead(topic, lang)
+        if lead and lead["id"] not in ids and (lead["id"] not in used or not picked):
+            lead["alt"] = lead.get("wiki_title") or topic
+            ids.add(lead["id"])
+            picked.append(lead)
+    used |= ids
     for i, (q, alt) in enumerate(queries):
         if len(picked) >= n:
             break
@@ -182,3 +201,30 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi"):
             if len(picked) >= n:
                 break
     return picked
+
+
+def find_video(topic, keyword=None):
+    """A recent, embeddable YouTube video about the topic (needs a free YOUTUBE_API_KEY from Google Cloud).
+    Shown with YouTube's own player, so the channel keeps its views and credit."""
+    key = os.getenv("YOUTUBE_API_KEY")
+    if not key:
+        return None
+    from datetime import datetime, timedelta, timezone
+    since = (datetime.now(timezone.utc) - timedelta(days=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    log(f"🎬 YouTube पर '{keyword or topic}' का वीडियो खोज रहा है")
+    r = requests.get("https://www.googleapis.com/youtube/v3/search", timeout=20, params={
+        "key": key, "part": "snippet", "q": keyword or topic, "type": "video", "videoEmbeddable": "true",
+        "safeSearch": "strict", "order": "relevance", "publishedAfter": since, "regionCode": "IN", "maxResults": 8})
+    r.raise_for_status()
+    tw = _words(topic) | _words(keyword or "")
+    for it in r.json().get("items", []):
+        sn = it.get("snippet") or {}
+        vid = (it.get("id") or {}).get("videoId")
+        if not vid or sn.get("liveBroadcastContent") == "live":
+            continue
+        if tw and not (tw & _words(sn.get("title", ""))):   # title must share a word with the topic
+            continue
+        import html as _html
+        return {"id": vid, "title": _html.unescape(_plain(sn.get("title", "")))[:120],
+                "channel": _html.unescape(_plain(sn.get("channelTitle", "")))[:60]}
+    return None

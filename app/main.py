@@ -131,6 +131,7 @@ def api_overview(request: Request):
              for p in store.posts()[:300]]
     keys = {name: bool(os.getenv(env)) for name, (env, _) in llm.PROVIDERS.items()}
     keys["pexels"] = bool(os.getenv("PEXELS_API_KEY"))
+    keys["youtube"] = bool(os.getenv("YOUTUBE_API_KEY"))
     s = _public_settings(s)
     return {"settings": s, "agents": AGENTS, "channels": social.CHANNELS, "posts": posts, "topics": store.recent("topics", 120),
             "runs": store.recent("runs", 60), "keys": keys, "storage": store.kind,
