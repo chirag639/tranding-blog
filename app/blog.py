@@ -222,9 +222,11 @@ def trending_tags(posts, n=12):
     last day's posts. Each item links to our article on it when there is one."""
     out, seen = [], set()
 
+    from .research import DATE_TOPIC, is_generic
+
     def add(label):
         k = re.sub(r"\W+", " ", label.lower()).strip()
-        if not k or k in seen or not (2 < len(k) < 60):
+        if not k or k in seen or not (2 < len(k) < 60) or is_generic(label) or DATE_TOPIC.search(label):
             return
         seen.add(k)
         out.append({"label": _pretty(label), "slug": _post_for(posts, label)})
@@ -270,11 +272,23 @@ def ctx(s, base, posts):
 
 LABELS = {
     "hi": {"home": "होम", "min": "मिनट", "toc": "इस लेख में", "faq": "अक्सर पूछे जाने वाले सवाल (FAQ)",
-           "sources": "सोर्स और आगे पढ़ें", "share": "शेयर करें", "related": "ये भी पढ़ें", "latest": "ताज़ा लेख"},
+           "sources": "सोर्स और आगे पढ़ें", "share": "शेयर करें", "related": "ये भी पढ़ें", "latest": "ताज़ा लेख",
+           "by": "लेखक", "pub": "प्रकाशक", "how": "यह खबर कैसे तैयार हुई",
+           "how_src": "{n} न्यूज़ रिपोर्ट पढ़कर तैयार ({names})", "how_trend": "Google Trends पर भारत में {t}+ सर्च",
+           "how_ai": "लिखने में AI टूल की मदद ली गई; हर तथ्य नीचे दिए सोर्स से है", "how_fix": "कोई गलती दिखे? हमें बताएँ",
+           "updated": "अपडेट"},
     "en": {"home": "Home", "min": "min read", "toc": "In this article", "faq": "Frequently asked questions",
-           "sources": "Sources & further reading", "share": "Share", "related": "Read also", "latest": "Latest"},
+           "sources": "Sources & further reading", "share": "Share", "related": "Read also", "latest": "Latest",
+           "by": "By", "pub": "Publisher", "how": "How this story was made",
+           "how_src": "Based on {n} news reports ({names})", "how_trend": "{t}+ Google searches in India",
+           "how_ai": "Written with the help of an AI tool; every fact comes from the sources below",
+           "how_fix": "Spotted a mistake? Tell us", "updated": "Updated"},
     "hinglish": {"home": "Home", "min": "min", "toc": "Is article mein", "faq": "Aksar puchhe jaane wale sawal (FAQ)",
-                 "sources": "Sources aur aage padhein", "share": "Share karein", "related": "Ye bhi padhein", "latest": "Taaza articles"},
+                 "sources": "Sources aur aage padhein", "share": "Share karein", "related": "Ye bhi padhein", "latest": "Taaza articles",
+                 "by": "Lekhak", "pub": "Prakashak", "how": "Ye khabar kaise taiyar hui",
+                 "how_src": "{n} news reports padhkar taiyar ({names})", "how_trend": "Google Trends par India mein {t}+ search",
+                 "how_ai": "Likhne mein AI tool ki madad li gayi; har tathya neeche diye sources se hai",
+                 "how_fix": "Koi galti dikhe? Humein batayein", "updated": "Update"},
 }
 LANG_META = {"en": ("en", "English", "en"), "hi": ("hi", "हिंदी", "hi"), "hinglish": ("hi-Latn", "Hinglish", None)}
 
@@ -301,12 +315,25 @@ def render_post(s, base, posts, p):
     image = imgs[0]["url"] if imgs else card
     publisher = {"@type": "Organization", "name": s["site_name"], "url": base + "/",
                  "logo": {"@type": "ImageObject", "url": f"{base}/logo.png", "width": 512, "height": 512}}
+    if s.get("publisher_name"):
+        publisher["founder"] = {"@type": "Person", "name": s["publisher_name"], "url": f"{base}/about/#publisher"}
+    if s.get("contact_email"):
+        publisher["email"] = s["contact_email"]
+    lang = p.get("lang") or s.get("language", "hi")
+    T = LABELS.get(lang, LABELS["hi"])
+    srcs = p.get("sources") or []
+    names = ", ".join(dict.fromkeys(x.get("source") for x in srcs if x.get("source")).keys())
+    how = [T["how_src"].format(n=len(srcs), names=names[:140])] if srcs else []
+    if p.get("traffic"):
+        how.append(T["how_trend"].format(t=f"{p['traffic']:,}"))
+    how.append(T["how_ai"])
     ld = [{"@context": "https://schema.org", "@type": "NewsArticle", "headline": p["title"][:110],
            "description": p["description"], "image": [i["url"] for i in imgs[:3]] + [card], "datePublished": p["date"],
            "dateModified": p.get("updated", p["date"]), "inLanguage": LANG_META.get(p.get("lang") or s["language"], (s["language"],))[0], "mainEntityOfPage": url,
            "keywords": ", ".join(p.get("tags", [])), "articleSection": cat_name,
            "author": {"@type": "Organization", "name": s["author"]["name"], "url": f"{base}/about/"},
-           "publisher": publisher},
+           "publisher": publisher, "isBasedOn": [x["url"] for x in srcs[:6] if x.get("url")],
+           "isAccessibleForFree": True},
           {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
               {"@type": "ListItem", "position": 1, "name": "होम", "item": base + "/"},
               {"@type": "ListItem", "position": 2, "name": cat_name, "item": f"{base}/category/{p['category']}/"},
@@ -315,12 +342,12 @@ def render_post(s, base, posts, p):
         ld.append({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
             {"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}}
             for f in p["faq"]]})
-    lang = p.get("lang") or s.get("language", "hi")
     switch, hl = language_links(p, {x["slug"]: x for x in posts[:600]})
+    desc = p["description"] or p.get("excerpt", "")[:160]
     return env.get_template("post.html").render(
-        T=LABELS.get(lang, LABELS["hi"]), page_lang=LANG_META.get(lang, (lang,))[0], switch=switch, langs=hl,
+        T=T, how=how, noindex=lang == "hinglish", page_lang=LANG_META.get(lang, (lang,))[0], switch=switch, langs=hl,
         **ctx(s, base, posts), page_keywords=", ".join(p.get("tags", [])[:12]), post=p, body_html=body_html, toc=list(toc), cat_name=cat_name, url=url, image=image,
-        ld=ld, title=p["title"], description=p["description"], og_type="article",
+        ld=ld, title=p["title"], description=desc, og_type="article",
         hero=figure(imgs[0], eager=True) if imgs else "",
         ad_bottom=ad_unit(s, "in_article_bottom"), related=related(p, posts),
         read_min=max(2, round(p.get("word_count", 900) / 200)))
@@ -348,8 +375,24 @@ def render_list(s, base, posts, items, path, page, heading, desc, noindex=False,
         chunk, pages = items[:8], 1
     page_path = path if page == 1 else f"{path}page/{page}/"
     c = ctx(s, base, posts)
+    picked, groups = [], set()
+    for x in chunk:
+        if x.get("group") and x["group"] in groups:
+            continue
+        groups.add(x.get("group"))
+        picked.append(x["title"])
+    heads = "; ".join(picked[:3])
+    if is_home:
+        title = f"{s['site_name']} – आज की ताज़ा खबरें हिंदी और English में"
+        desc = f"{s['site_name']}: भारत में आज क्या ट्रेंड कर रहा है — {heads}"
+    else:
+        title = heading if page == 1 else f"{heading} – पेज {page}"
+        desc = f"{desc}: {heads}" if heads and query is None else desc
+        if page > 1:
+            desc = f"{desc} (पेज {page})"
+    desc = desc[:158].rsplit(" ", 1)[0] + "…" if len(desc) > 160 else desc
     return env.get_template("list.html").render(
-        **c, posts=chunk, heading=heading, title=s["site_name"] if is_home else heading,
+        **c, posts=chunk, heading=heading, title=title,
         description=desc, url=base + page_path, page=page, pages=pages, path=path, og_type="website",
         is_home=is_home, image=f"{base}/og-default.jpg", noindex=noindex, query=query,
         sections=home_sections(s, posts, chunk) if is_home else [],
@@ -359,13 +402,23 @@ def render_list(s, base, posts, items, path, page, heading, desc, noindex=False,
                                  "query-input": "required name=search_term_string"}}] if path == "/" else [])
 
 
+PAGE_DESC = {
+    "about": "{n} के बारे में: कौन चलाता है, खबरें कैसे तैयार होती हैं, हमारे सोर्स और संपर्क की जानकारी।",
+    "contact": "{n} से संपर्क करें — सुधार (correction), शिकायत, सुझाव या विज्ञापन के लिए ईमेल और पता।",
+    "privacy-policy": "{n} की प्राइवेसी पॉलिसी: कुकीज़, विज्ञापन और एनालिटिक्स से जुड़ी जानकारी।",
+    "disclaimer": "{n} का डिस्क्लेमर: खबरों की जानकारी, बाहरी लिंक और AI की मदद से तैयार लेखों के बारे में।",
+    "editorial-policy": "{n} की एडिटोरियल पॉलिसी: सोर्स, तथ्य-जाँच, AI का इस्तेमाल और गलती सुधारने का तरीका।",
+    "terms": "{n} की नियम और शर्तें — साइट और सामग्री के उपयोग के नियम।",
+}
+
+
 def render_page(s, base, posts, slug):
-    pages = static_pages(s | {"site_url": base})
+    pages = static_pages(s | {"site_url": base}, posts)
     if slug not in pages:
         return None
     title, body = pages[slug]
     return env.get_template("page.html").render(
-        **ctx(s, base, posts), title=title, description=f"{title} — {s['site_name']}",
+        **ctx(s, base, posts), title=title, description=PAGE_DESC.get(slug, f"{title} — {s['site_name']}").format(n=s["site_name"]),
         body_html=markdown.markdown(body), url=f"{base}/{slug}/", og_type="website",
         image=f"{base}/og-default.jpg", ld=[])
 
@@ -379,7 +432,7 @@ def render_404(s, base, posts):
 
 def sitemap(s, base, posts):
     urls = [(base + "/", posts[0]["updated"] if posts else None)]
-    urls += [(f"{base}/{p['slug']}/", p.get("updated", p["date"])) for p in posts]
+    urls += [(f"{base}/{p['slug']}/", p.get("updated", p["date"])) for p in posts if p.get("lang") != "hinglish"]
     urls += [(f"{base}/category/{k}/", None) for k in s["categories"]]
     urls += [(f"{base}/{k}/", None) for k in ("latest", "hindi", "english")]
     urls += [(f"{base}/{k}/", None) for k in static_pages(s)]
@@ -393,7 +446,7 @@ def news_sitemap(s, base, posts):
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
            'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">']
-    for p in [p for p in posts if p["date"] >= cutoff][:1000]:
+    for p in [p for p in posts if p["date"] >= cutoff and p.get("lang") != "hinglish"][:1000]:
         out.append(f"<url><loc>{escape(base)}/{p['slug']}/</loc><news:news><news:publication>"
                    f"<news:name>{escape(s['site_name'])}</news:name><news:language>{'en' if p.get('lang') == 'en' else 'hi'}</news:language>"
                    f"</news:publication><news:publication_date>{p['date']}</news:publication_date>"

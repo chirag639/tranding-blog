@@ -140,7 +140,8 @@ class Engine:
             topics = []
             for t in trends:
                 heads = " ".join(n["title"].lower() for n in t.get("news", [])[:3])
-                if research.is_writable_topic(t["topic"], s) and not any(w in heads for w in STRONG_BLOCK):
+                if (research.is_writable_topic(t["topic"], s) and not research.topic_problem(t)
+                        and not research.is_generic(t["topic"]) and not any(w in heads for w in STRONG_BLOCK)):
                     topics.append(t["topic"])
             if topics:
                 at = now().isoformat()
@@ -275,8 +276,11 @@ class Engine:
                     (a.get("entities") for a in arts.values() if a.get("entities")), [])
                 used = {img["id"] for p in self.store.posts()[:300] for img in (p.get("images") or [])}
                 try:
+                    ref = arts.get("en") or first
                     images = photos.find_images(queries, s["images_per_post"], used, topic=name, lang=s["language"],
-                                                entities=entities)
+                                                entities=entities, context=" ".join(
+                                                    [name, ref.get("title", ""), ref.get("body", "")[:4000]]
+                                                    + [n["title"] for n in r["news"][:6]]))
                 except Exception as e:
                     self.emit("photo", f"फ़ोटो नहीं मिली: {str(e)[:120]}", "warn")
                 if images:
@@ -305,7 +309,7 @@ class Engine:
                 if not manual and self.posts_today() >= s["max_posts_per_day"]:
                     self.emit("publisher", "आज की पोस्ट लिमिट पूरी — बाकी भाषा नहीं डाली", "warn")
                     break
-                a["images"] = [dict(i, alt=i.get("alt", "")) for i in images]
+                a["images"] = [{k: v for k, v in dict(i, alt=i.get("alt", "")).items() if k != "meta"} for i in images]
                 if video:
                     a["video"] = video
                 a.update({"slug": slugs[lang], "lang": lang, "group": group, "alternates": slugs, "topic": name,
@@ -367,6 +371,10 @@ class Engine:
         name = t["topic"]
         if not research.is_writable_topic(name, s):
             return "फ़िल्टर (भाषा/ब्लॉक शब्द)"
+        if t.get("source") != "queue":
+            bad = research.topic_problem(t)
+            if bad:
+                return bad
         heads = " ".join(n["title"].lower() for n in t.get("news", [])[:3])
         if any(w in heads for w in STRONG_BLOCK):
             return "संवेदनशील खबर (AdSense-safe नहीं)"

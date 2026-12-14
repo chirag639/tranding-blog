@@ -78,6 +78,10 @@ Do not include the FAQ inside BODY — it goes in the FAQ block."""
 
 def build_prompt(r: dict, cfg: dict, today: str, feedback: str = "") -> str:
     lines = [f"Today's date: {today}", f"Trending search topic: {r['topic']}"]
+    if r.get("focus"):
+        lines.append(f"The trend is about THIS story (Google Trends' own headline): {r['focus']}\n"
+                     "Write only about this story. Ignore any coverage below that is about a different event, "
+                     "place or country — never mix two stories in one article.")
     if r.get("traffic"):
         lines.append(f"Approx. searches in last 24h ({cfg['geo']}): {r['traffic']:,}+")
     lines.append("\n=== Latest news coverage (headline | source | snippet) ===")

@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 import requests
 
+from . import geo
 from .common import log
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; TrendingBlogAgent/1.0; +https://github.com)"}
@@ -68,6 +69,7 @@ def google_trends(geo: str) -> list[dict]:
                 "topic": (item.findtext("title") or "").strip(),
                 "traffic": _traffic(item.findtext(f"{HT}approx_traffic", "")),
                 "news": news,
+                "started": item.findtext("pubDate", "") or "",
                 "source": "google_trends",
             })
         if out:
@@ -145,17 +147,75 @@ def discover_topics(cfg) -> list[dict]:
     return topics
 
 
+STOP = set("""the a an and or of in on at to for with from by is are was were be as it its this that these those
+after before over under about into vs v live today latest news update updates new top full list kya hai ka ki ke
+में की का के है और से को पर ने भी during users says said will how what why when here know check out amid""".split())
+GENERIC = set("""sir district news today live update updates result results weather match score video photo song
+movie film game rate rates price prices holiday holidays exam admit card job jobs school college bank market stock
+share gold silver petrol diesel date time mausam khabar samachar aaj kal breaking trending viral rashifal horoscope
+panchang calendar election elections list chart""".split()) | {"समाचार", "मौसम", "खबर", "ख़बर", "राशिफल", "आज"}
+MONTHS = r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|जनवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्टूबर|नवंबर|दिसंबर"
+DATE_TOPIC = re.compile(rf"^\s*(\d{{1,2}}\s*({MONTHS})\w*|({MONTHS})\w*\s*\d{{1,2}})(\s*,?\s*\d{{4}})?\s*$"
+                        r"|^\s*(aaj|today'?s?|आज)\s*(ka|ki|का|की)?\s*(rashifal|horoscope|राशिफल|panchang|पंचांग|date|tarikh)", re.I)
+
+
+def content_words(text):
+    t = geo.norm(text)
+    return {w for w in re.findall(r"[a-z0-9]+|[\u0900-\u097f]+", t) if len(w) > 2 and w not in STOP}
+
+
+def is_generic(topic: str) -> bool:
+    w = content_words(topic)
+    return not w or (len(w) == 1 and (next(iter(w)) in GENERIC or len(topic.strip()) <= 3))
+
+
+def topic_problem(t: dict) -> str | None:
+    """Why a trend makes a poor article (None = fine)."""
+    name = t["topic"]
+    if DATE_TOPIC.search(name):
+        return "तारीख़/राशिफल जैसा आम टॉपिक"
+    if is_generic(name) and len(t.get("news") or []) < 2:
+        return "बहुत आम शब्द, साफ़ खबर नहीं"
+    return None
+
+
+def _anchor(topic):
+    """The real story behind a trend = the headlines Google Trends itself attached to it."""
+    heads = [n["title"] for n in topic.get("news", []) if n.get("title")]
+    words = content_words(topic["topic"]) | set().union(*[content_words(h) for h in heads[:4]] or [set()])
+    return heads, {w for w in words if w not in GENERIC} or words
+
+
+def on_story(item, anchor_words, anchor_foreign, need):
+    text = f"{item.get('title', '')} {item.get('snippet', '')}"
+    if len(content_words(text) & anchor_words) < need:
+        return False
+    extra = geo.foreign_places(item.get("title", "")) - anchor_foreign
+    return not (extra and not anchor_foreign)   # an Indian story must not pull in US/UK/... coverage
+
+
 def research(topic: dict, cfg) -> dict:
     """Collect facts for one topic. Returns a dict the writer turns into an article."""
     name = topic["topic"]
     log(f"Researching: {name}")
+    heads, anchor_words = _anchor(topic)
+    anchor_foreign = geo.foreign_places(" ".join(heads + [name]))
+    need = 1 if len(anchor_words) < 4 else 2
     news = list(topic.get("news", []))
     seen = {n["url"] for n in news}
-    for n in google_news_rss(name, cfg["language"], cfg["geo"]) + (
-            google_news_rss(name, "en", cfg["geo"], limit=5) if cfg["language"] != "en" else []):
-        if n["url"] not in seen:
-            news.append(n)
-            seen.add(n["url"])
+    query = name if not is_generic(name) or not heads else re.sub(r"\s+-\s+[^-]+$", "", heads[0])
+    dropped = 0
+    for n in google_news_rss(query, cfg["language"], cfg["geo"]) + (
+            google_news_rss(query, "en", cfg["geo"], limit=5) if cfg["language"] != "en" else []):
+        if n["url"] in seen:
+            continue
+        if not on_story(n, anchor_words, anchor_foreign, need):
+            dropped += 1
+            continue
+        news.append(n)
+        seen.add(n["url"])
+    if dropped:
+        log(f"  🧹 {dropped} बेमेल खबरें हटाईं (दूसरी कहानी / दूसरा देश)")
 
     full_texts = []
     for n in topic.get("news", [])[:3]:  # direct publisher URLs from Trends
@@ -166,10 +226,12 @@ def research(topic: dict, cfg) -> dict:
 
     return {
         "topic": name,
+        "focus": heads[0] if heads else "",
         "traffic": topic.get("traffic", 0),
+        "started": topic.get("started", ""),
         "news": news[:12],
         "full_texts": full_texts,
-        "background": wikipedia_summary(name, cfg["language"]),
+        "background": "" if is_generic(name) else wikipedia_summary(name, cfg["language"]),
     }
 
 

@@ -15,7 +15,7 @@ DEFAULTS = {
     "images_per_post": 3,
     "skip_topic_if_covered_within_days": 3,
     "language": "hi",
-    "languages": ["en", "hi", "hinglish"],
+    "languages": ["en", "hi"],   # Hinglish = Hindi in Roman letters: near-duplicate of the Hindi page, so off
     "geo": "IN",
     "llm_order": "groq,gemini,mistral,openrouter,cerebras,custom,anthropic,xai",
     "blocked_keywords": [
@@ -28,7 +28,12 @@ DEFAULTS = {
     "site_tagline": "आज क्या ट्रेंड कर रहा है — पूरी जानकारी, आसान हिंदी में",
     "site_url": "",
     "locale": "hi_IN",
-    "contact_email": "your-email@example.com",
+    "contact_email": "",
+    "publisher_name": "",        # real name of the owner / editor shown on About + every article
+    "publisher_role": "संस्थापक और प्रकाशक",
+    "publisher_bio": "",
+    "contact_phone": "",
+    "address": "",               # city, state (and full postal address if you have an office)
     "posts_per_page": 20,
     "author": {
         "name": "ताज़ा ट्रेंड डेस्क",
@@ -77,6 +82,16 @@ def load(store) -> dict:
     if author.get("name") == DEFAULTS["author"]["name"] and s.get("site_name") != DEFAULTS["site_name"]:
         author["name"] = f"{s['site_name']} डेस्क"
     s["author"] = author
+    if not s.get("_m_no_hinglish") and "hinglish" in (s.get("languages") or []):
+        s["languages"] = [x for x in s["languages"] if x != "hinglish"] or ["en", "hi"]
+        try:
+            cur = store.get("settings", {}) or {}
+            cur.update(languages=s["languages"], _m_no_hinglish=True)
+            store.put("settings", cur)
+        except Exception:
+            pass
+    if s.get("contact_email") == "your-email@example.com":
+        s["contact_email"] = ""
     return s
 
 

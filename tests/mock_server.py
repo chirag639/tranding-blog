@@ -37,7 +37,13 @@ import time
 def fake_get(url, **kw):
     time.sleep(float(os.getenv('MOCK_DELAY', '0.4')))
     if "trends.google.com" in url: return R(TRENDS)
-    if "news.google.com" in url: return R(NEWS)
+    if "news.google.com" in url:
+        import urllib.parse as _u, html as _h
+        q = _u.parse_qs(_u.urlparse(url).query).get("q", [""])[0].replace(" when:2d", "")
+        body = NEWS.replace("the topic", _h.escape(q)).replace("on it", "on " + _h.escape(q))
+        # plus one unrelated foreign story that must be filtered out
+        body = body.replace("</channel>", '<item><title>Louisiana runoff results by district</title><link>https://us.example/1</link><description>US election.</description><source url="x">US Paper</source></item></channel>')
+        return R(body)
     if "openverse.org" in url:
         import json as _j, random as _r
         q = kw.get("params", {}).get("q", "x")

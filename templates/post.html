@@ -16,7 +16,8 @@
   <h1>{{ post.title }}</h1>
   <p class="lede">{{ post.excerpt }}</p>
   <div class="meta">
-    <span>✍️ <a href="{{ base }}/about/">{{ cfg.author.name }}</a></span>
+    <span>✍️ {{ T.by }}: <a href="{{ base }}/about/" rel="author">{{ cfg.author.name }}</a></span>
+    {% if cfg.publisher_name %}<span>{{ T.pub }}: <a href="{{ base }}/about/#publisher">{{ cfg.publisher_name }}</a></span>{% endif %}
     <span>🕒 <time datetime="{{ post.date }}">{{ post.date|date(post.lang) }}</time></span>
     <span>📖 {{ read_min }} {{ T.min }}</span>
   </div>
@@ -41,6 +42,15 @@
   {% endif %}
 
   {{ ad_bottom|safe }}
+
+  {% if how %}
+  <aside class="howbox">
+    <h2>{{ T.how }}</h2>
+    <ul>{% for h in how %}<li>{{ h }}</li>{% endfor %}
+      {% if post.updated and post.updated[:16] != post.date[:16] %}<li>{{ T.updated }}: <time datetime="{{ post.updated }}">{{ post.updated|date(post.lang) }}</time></li>{% endif %}
+      <li><a href="{{ base }}/contact/">{{ T.how_fix }}</a> · <a href="{{ base }}/editorial-policy/">Editorial policy</a></li></ul>
+  </aside>
+  {% endif %}
 
   {% if post.sources %}
   <section class="sources">

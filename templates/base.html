@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}{% if not is_home %} | {{ cfg.site_name }}{% endif %}</title>
 <meta name="description" content="{{ description }}">
-{% if page_keywords or keywords %}<meta name="keywords" content="{{ page_keywords or keywords }}">{% endif %}
+{% if page_keywords %}<meta name="keywords" content="{{ page_keywords }}">{% endif %}
 <link rel="canonical" href="{{ url }}">
-{% if noindex %}<meta name="robots" content="noindex">{% else %}<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">{% endif %}
+{% if noindex %}<meta name="robots" content="noindex, follow">{% else %}<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">{% endif %}
 <meta property="og:site_name" content="{{ cfg.site_name }}">
 <meta property="og:locale" content="{{ cfg.locale }}">
 <meta property="og:type" content="{{ og_type }}">

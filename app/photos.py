@@ -17,6 +17,7 @@ from urllib.parse import quote, unquote
 
 import requests
 
+from . import geo
 from .common import log
 
 UA = {"User-Agent": "TrendingBlogAgent/1.0 (https://github.com/chirag639/tranding-blog; blog photo picker)"}
@@ -50,6 +51,9 @@ def _commons_info(titles, width=1280):  # 1280 / 960 = Wikimedia standard thumbn
                     "credit": _plain((meta.get("Artist") or {}).get("value", ""))[:80] or "Wikimedia Commons",
                     "credit_url": ii.get("descriptionurl"), "source": "Wikimedia Commons", "license": lic,
                     "license_url": _plain((meta.get("LicenseUrl") or {}).get("value", "")),
+                    "meta": " ".join([pg.get("title", ""), _plain((meta.get("ObjectName") or {}).get("value", "")),
+                                      _plain((meta.get("ImageDescription") or {}).get("value", ""))[:400],
+                                      _plain((meta.get("Categories") or {}).get("value", "")).replace("|", " ")[:400]]),
                     "id": "commons:" + pg.get("title", "")})
     return out
 
@@ -114,7 +118,8 @@ def _pexels(query, n):
         out.append({"url": p["src"].get("large2x") or p["src"]["large"], "thumb": p["src"].get("large") or p["src"]["medium"],
                     "width": p.get("width"), "height": p.get("height"), "page": p.get("url"),
                     "credit": p.get("photographer", "Pexels"), "credit_url": p.get("photographer_url") or p.get("url"),
-                    "source": "Pexels", "license": "Pexels License", "id": f"pexels:{p['id']}"})
+                    "source": "Pexels", "license": "Pexels License", "id": f"pexels:{p['id']}",
+                    "meta": (p.get("alt") or "") + " " + (p.get("url") or "")})
     return out
 
 
@@ -136,14 +141,48 @@ def _openverse(query, n):
                     "credit": p.get("creator") or p.get("source") or "Openverse",
                     "credit_url": p.get("creator_url") or p.get("foreign_landing_url"),
                     "source": (p.get("source") or "Openverse").replace("_", " ").title(), "license": lic,
-                    "license_url": p.get("license_url"), "id": f"openverse:{p['id']}"})
+                    "license_url": p.get("license_url"), "id": f"openverse:{p['id']}",
+                    "meta": " ".join([p.get("title") or ""] + [t.get("name", "") for t in (p.get("tags") or [])[:25]])})
     return out
+
+
+# Words that make a photo place-specific: a "parliament building" photo must show OUR country's parliament.
+PLACE_WORDS = re.compile(r"parliament|assembly|government|ministry|office|court|building|house|headquarter|capitol|"
+                         r"city|town|village|district|street|market|station|airport|hospital|school|college|university|"
+                         r"election|polling|vote|rally|protest|police|army|temple|church|mosque|palace|fort|bridge|"
+                         r"road|highway|metro|railway|stadium|crowd|flag|monument|square|secretariat|collectorate", re.I)
+STOP = {"the", "and", "with", "from", "for", "of", "in", "on", "at", "a", "an", "to", "photo", "image", "view",
+        "close", "up", "closeup", "people", "person", "night", "day", "inside", "outside", "front", "modern", "old",
+        "new", "big", "large", "small", "indian", "india"}
+
+
+def fits(photo, query, context):
+    """True if the photo really matches the story: shares a word with the search phrase, shows no foreign place
+    the story doesn't mention, and — for buildings/places/events — shows a place the story is about."""
+    meta = photo.get("meta") or " ".join(str(photo.get(k) or "") for k in ("title", "id", "page", "alt"))
+    meta_w = geo.words(meta)
+    qw = {w for w in geo.words(query) if w not in STOP and len(w) > 2}
+    stem = lambda ws: {w[:5] for w in ws}
+    if qw and not (stem(qw) & stem(meta_w)):
+        return False
+    foreign = geo.foreign_places(meta) - geo.foreign_places(context)
+    if foreign:
+        log(f"  ✗ फ़ोटो छोड़ी (कहानी से अलग जगह: {', '.join(sorted(foreign)[:3])}): {str(photo.get('title') or photo.get('id'))[:70]}")
+        return False
+    if PLACE_WORDS.search(query or ""):
+        ctx_foreign = geo.foreign_places(context)
+        india_story = geo.mentions_india(context) or not ctx_foreign
+        ok = (india_story and geo.mentions_india(meta)) or bool(ctx_foreign & geo.foreign_places(meta))
+        if not ok:
+            log(f"  ✗ फ़ोटो छोड़ी (जगह पक्की नहीं — भारत/कहानी वाली जगह का ज़िक्र नहीं): {str(photo.get('title') or photo.get('id'))[:70]}")
+            return False
+    return True
 
 
 SOURCES = (_commons, _openverse, _pexels)
 
 
-def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=()):
+def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), context=""):
     """Photos that really match the story, best first:
     1. the Wikipedia photo of each main person/team/place/product named in the story (free Commons licence)
     2. the Wikipedia photo of the trending topic itself
@@ -163,8 +202,11 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=()):
             lead["alt"] = lead.get("wiki_title") or name
             ids.add(lead["id"])
             picked.append(lead)
-    if topic and n > 0 and len(picked) < n:
+    context = context or " ".join([topic or ""] + [q for q, _ in queries])
+    if topic and n > 0 and len(picked) < n and len(topic.split()) > 1:   # one-word topics ("District") are too vague
         lead = wikipedia_lead(topic, lang)
+        if lead and geo.foreign_places(lead.get("meta", "") + " " + lead.get("wiki_title", "")) - geo.foreign_places(context):
+            lead = None
         if lead and lead["id"] not in ids and (lead["id"] not in used or not picked):
             lead["alt"] = lead.get("wiki_title") or topic
             ids.add(lead["id"])
@@ -175,7 +217,7 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=()):
             break
         for source in SOURCES:
             try:
-                found = [p for p in source(q, n) if p["id"] not in used]
+                found = [p for p in source(q, n) if p["id"] not in used and fits(p, q, context)]
             except Exception as e:
                 log(f"  फ़ोटो सर्च फेल ({source.__name__[1:]}): {str(e)[:120]}")
                 continue
@@ -199,7 +241,7 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=()):
                 break
             for source in SOURCES:
                 try:
-                    found = [p for p in source(q, n) if p["id"] not in used]
+                    found = [p for p in source(q, n) if p["id"] not in used and fits(p, q, context)]
                 except Exception as e:
                     log(f"  फ़ोटो सर्च फेल ({source.__name__[1:]}): {str(e)[:120]}")
                     continue
@@ -215,7 +257,7 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=()):
                 for p in source(queries[0][0], n):
                     if len(picked) >= n:
                         break
-                    if p["id"] not in used:
+                    if p["id"] not in used and fits(p, queries[0][0], context):
                         p["alt"] = queries[0][1] or queries[0][0]
                         used.add(p["id"])
                         picked.append(p)

@@ -144,3 +144,8 @@ th{background:#f3f5fa}
 @media (max-width:900px){.row{grid-template-columns:repeat(2,minmax(0,1fr))}.f-cols{grid-template-columns:1fr}.poplist{columns:1}}
 @media (max-width:600px){.bar{height:auto;padding:8px 16px;flex-wrap:wrap;gap:8px}.search{max-width:none;margin-left:0;flex-basis:100%}.row{gap:10px}.tile span{font-size:14.5px;padding:8px 10px}.block-h{font-size:19px}}
 @media (max-width:600px){.site-header{position:static}}
+
+/* "how this story was made" transparency box */
+.howbox{margin:28px 0 8px;padding:14px 18px;border:1px solid var(--line,#e5e7eb);border-left:4px solid var(--accent,#e11d48);border-radius:10px;background:var(--soft,#fafafa)}
+.howbox h2{font-size:1rem;margin:0 0 6px}
+.howbox ul{margin:0;padding-left:18px;font-size:.92rem;line-height:1.6}

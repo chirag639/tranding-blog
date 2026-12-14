@@ -181,6 +181,7 @@
           <label><input type="checkbox" value="hi"> हिंदी</label>
           <label><input type="checkbox" value="hinglish"> Hinglish</label>
         </div>
+        <small class="muted">Hinglish पेज हिंदी लेख की ही रोमन कॉपी होते हैं — Google इन्हें डुप्लिकेट मान सकता है, इसलिए ये गूगल सर्च से बाहर (noindex) रखे जाते हैं।</small>
       </label>
     </div>
   </div>
@@ -229,7 +230,13 @@
       <label>साइट का नाम<input id="site_name"></label>
       <label>टैगलाइन<input id="site_tagline"></label>
       <label>साइट URL (डोमेन लगने के बाद)<input id="site_url" placeholder="https://taazatrend.in"></label>
-      <label>संपर्क ईमेल<input id="contact_email"></label>
+      <label>संपर्क ईमेल (असली — About/Contact पर दिखेगा)<input id="contact_email" placeholder="you@gmail.com"></label>
+      <label>आपका असली नाम (प्रकाशक — हर लेख और About पर दिखेगा)<input id="publisher_name" placeholder="जैसे: Chirag Sharma"></label>
+      <label>आपका पद<input id="publisher_role" placeholder="संस्थापक और प्रकाशक"></label>
+      <label>आपके बारे में 1–2 लाइन<input id="publisher_bio" placeholder="जैसे: 5 साल से डिजिटल मीडिया में…"></label>
+      <label>पता (शहर, राज्य — ऑफिस हो तो पूरा पता)<input id="address" placeholder="जैसे: कलोल, गुजरात"></label>
+      <label>फ़ोन / WhatsApp (वैकल्पिक)<input id="contact_phone"></label>
+      <p class="muted" id="trustWarn"></p>
     </div>
   </div>
   <div class="panel">

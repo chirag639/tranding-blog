@@ -190,7 +190,7 @@ const HOUR_OPTS = Array.from({length: 25}, (_, h) => `<option value="${h}">${Str
 $("#active_from").innerHTML = HOUR_OPTS.slice(0, 24).join(""); $("#active_to").innerHTML = HOUR_OPTS.slice(1).join("");
 const CONTROL = ["images_per_post", "posts_per_run", "interval_minutes", "max_posts_per_day", "active_from", "active_to", "min_words", "llm_order"];
 const CA_KEYS = ["head", "body_end", "list_top", "in_article_top", "in_article_middle", "in_article_bottom", "sidebar"];
-const SITE = ["adsterra_api_key", "site_name", "site_tagline", "site_url", "contact_email", "adsense_client", "google_site_verification", "bing_site_verification", "ga_id", "indexnow_key"];
+const SITE = ["adsterra_api_key", "site_name", "site_tagline", "site_url", "contact_email", "publisher_name", "publisher_role", "publisher_bio", "address", "contact_phone", "adsense_client", "google_site_verification", "bing_site_verification", "ga_id", "indexnow_key"];
 
 function fillForms(s) {
   [...CONTROL, ...SITE].forEach(k => { const el = $("#" + k); if (el && document.activeElement !== el) el.value = s[k] ?? ""; });
@@ -204,6 +204,8 @@ function fillForms(s) {
   $("#slot_top").value = s.adsense_slots?.in_article_top || ""; $("#slot_mid").value = s.adsense_slots?.in_article_middle || "";
   $("#slot_bot").value = s.adsense_slots?.in_article_bottom || "";
   $("#runPosts").value = s.posts_per_run;
+  const miss = [!s.publisher_name && "असली नाम", !s.contact_email && "ईमेल", !s.address && "पता"].filter(Boolean);
+  const tw = $("#trustWarn"); if (tw) { tw.style.color = miss.length ? "var(--red)" : ""; tw.textContent = miss.length ? `⚠️ भरोसे के लिए ज़रूरी: ${miss.join(", ")} भरें — Google न्यूज़ साइट पर असली प्रकाशक देखता है।` : "✅ प्रकाशक की जानकारी भरी हुई है"; }
   CA_KEYS.forEach(k => { const el = $("#ca_" + k); if (el && document.activeElement !== el) el.value = s.custom_ads?.[k] || ""; });
   if (document.activeElement !== $("#ads_txt_extra")) $("#ads_txt_extra").value = s.ads_txt_extra || "";
   schedSummary();
