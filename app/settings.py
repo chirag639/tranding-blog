@@ -95,7 +95,7 @@ def load(store) -> dict:
     return s
 
 
-def update(store, changes: dict) -> dict:
+def update(store, changes: dict, internal: bool = False) -> dict:
     cur = store.get("settings", {}) or {}
     for k, v in changes.items():
         if k not in DEFAULTS:
@@ -108,7 +108,7 @@ def update(store, changes: dict) -> dict:
             continue  # masked value sent back by the dashboard = keep the saved key
         if k == "social":
             from .social import merge
-            cur["social"] = merge(cur.get("social"), v)
+            cur["social"] = merge(cur.get("social"), v, internal=internal)
             continue
         if k in INT_FIELDS:
             lo, hi = INT_FIELDS[k]

@@ -208,16 +208,22 @@ def api_social_test(request: Request, data: dict = Body(...)):
     authed(request)
     ch = data.get("channel")
     s = S()
-    posts = store.posts()
     if ch not in social.CHANNELS:
         raise HTTPException(400, "unknown channel")
+    cfg = (s.get("social") or {}).get(ch) or {}
+    posts = [p for p in store.public_posts() if social.lang_ok(ch, cfg, p, True)] or store.public_posts()
     if not posts:
         return {"ok": False, "error": "अभी कोई पोस्ट नहीं है — पहले एक ब्लॉग बनवाएँ"}
-    cfg = (s.get("social") or {}).get(ch) or {}
     missing = [f for f in social.CHANNELS[ch]["fields"] if not cfg.get(f)]
     if missing:
+        if ch == "youtube" and missing == ["refresh_token"]:
+            return {"ok": False, "error": "पहले 'YouTube से जोड़ो' बटन दबाकर अपना चैनल जोड़ें"}
         return {"ok": False, "error": "ये खाने भरकर सेव करें: " + ", ".join(missing)}
-    res = social.share(posts[0], engine.base_url(s) or base_url(request, s), s.get("social"), only=ch)[ch]
+    soc = dict(s.get("social") or {})
+    if ch == "youtube":   # a test upload stays private, so nothing reaches subscribers by accident
+        soc["youtube"] = dict(cfg, privacy="private")
+    res = social.share(posts[0], engine.base_url(s) or base_url(request, s), soc, only=ch,
+                       ctx={"site": s, "save": engine._save_social})[ch]
     p = dict(posts[0]); p.setdefault("shares", {})[ch] = res
     store.save_post(p)
     engine.emit("social", f"🧪 टेस्ट शेयर {social.CHANNELS[ch]['name']}: {'✅ हो गया' if res['ok'] else '❌ ' + res['error'][:120]}",
@@ -339,6 +345,107 @@ def og(slug: str):
     s = S()
     return _img(OG_DIR / f"{slug}.jpg",
                 lambda f: make_og(p["title"], s["categories"].get(p["category"], p["category"]), s["site_name"], f))
+
+
+def _media_post(slug):
+    p = store.public_post(slug)
+    if not p or not any(x["slug"] == slug for x in store.public_posts()[:400]):
+        raise HTTPException(404)
+    s = S()
+    return p, s, s["categories"].get(p["category"], p["category"])
+
+
+@app.get("/ig/{slug}.jpg")
+def ig_image(slug: str, request: Request):
+    """4:5 picture for Instagram (Instagram fetches it from here when we post)."""
+    from . import media
+    p, s, cat = _media_post(slug)
+    return _img(media.ig_path(slug), lambda f: media.make_ig(p, cat, s["site_name"], engine.base_url(s) or base_url(request, s), f))
+
+
+_video_lock = threading.Lock()
+
+
+@app.get("/media/{slug}.mp4")
+def short_video(slug: str, request: Request):
+    """Vertical short video for Reels / YouTube Shorts (made once, then served from cache)."""
+    from . import media
+    p, s, cat = _media_post(slug)
+    path = media.video_path(slug)
+    if not path.exists():
+        with _video_lock:   # the small server can only encode one video at a time
+            if not path.exists():
+                try:
+                    media.make_short(p, cat, s["site_name"], engine.base_url(s) or base_url(request, s), path)
+                except Exception as e:
+                    raise HTTPException(503, f"video not ready: {str(e)[:120]}")
+    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "public, max-age=604800"})
+
+
+@app.get("/api/social/preview")
+def api_social_preview(request: Request):
+    """Links to see the Instagram picture and the video for the newest post — nothing is posted."""
+    authed(request)
+    posts = store.public_posts()
+    if not posts:
+        return {"ok": False, "error": "अभी कोई पोस्ट नहीं है"}
+    p = posts[0]
+    return {"ok": True, "title": p["title"], "image": f"/ig/{p['slug']}.jpg", "video": f"/media/{p['slug']}.mp4"}
+
+
+YT_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+
+
+def _yt_redirect(request, s):
+    return (engine.base_url(s) or base_url(request, s)) + "/admin/youtube/callback"
+
+
+@app.get("/admin/youtube/connect")
+def youtube_connect(request: Request):
+    """Sends the owner to Google's own consent page to let the blog upload to their channel."""
+    if not request.session.get("admin"):
+        return RedirectResponse("/admin/login", 303)
+    s = S()
+    cfg = (s.get("social") or {}).get("youtube") or {}
+    if not cfg.get("client_id") or not cfg.get("client_secret"):
+        return RedirectResponse("/admin?yt=need_client#share", 303)
+    from urllib.parse import urlencode
+    state = secrets.token_urlsafe(24)
+    request.session["yt_state"] = state
+    q = urlencode({"client_id": cfg["client_id"], "redirect_uri": _yt_redirect(request, s), "response_type": "code",
+                   "scope": YT_SCOPE, "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true",
+                   "state": state})
+    return RedirectResponse("https://accounts.google.com/o/oauth2/v2/auth?" + q, 303)
+
+
+@app.get("/admin/youtube/callback")
+def youtube_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    if not request.session.get("admin"):
+        return RedirectResponse("/admin/login", 303)
+    want = request.session.pop("yt_state", None)
+    if error or not code or not want or not hmac.compare_digest(state, want):
+        return RedirectResponse("/admin?yt=failed#share", 303)
+    import requests as rq
+    s = S()
+    cfg = (s.get("social") or {}).get("youtube") or {}
+    r = rq.post("https://oauth2.googleapis.com/token", timeout=30, data={
+        "code": code, "client_id": cfg.get("client_id", ""), "client_secret": cfg.get("client_secret", ""),
+        "redirect_uri": _yt_redirect(request, s), "grant_type": "authorization_code"})
+    tok = r.json() if r.ok else {}
+    if not tok.get("refresh_token"):
+        engine.emit("social", f"❌ YouTube नहीं जुड़ा: {r.text[:150]}", "warn")
+        return RedirectResponse("/admin?yt=failed#share", 303)
+    name = ""
+    try:
+        ch = rq.get("https://www.googleapis.com/youtube/v3/channels", timeout=30, params={"part": "snippet", "mine": "true"},
+                    headers={"Authorization": f"Bearer {tok['access_token']}"}).json()
+        name = ((ch.get("items") or [{}])[0].get("snippet") or {}).get("title", "")
+    except Exception:
+        pass
+    settings_mod.update(store, {"social": {"youtube": {"refresh_token": tok["refresh_token"], "connected_as": name[:80]}}},
+                        internal=True)
+    engine.emit("social", f"✅ YouTube चैनल जुड़ गया{': ' + name if name else ''} (चालू करने का बटन अभी भी आपके हाथ में)", "ok")
+    return RedirectResponse("/admin?yt=ok#share", 303)
 
 
 @app.get("/og-default.jpg")

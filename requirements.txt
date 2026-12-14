@@ -8,3 +8,4 @@ pillow>=10.0
 pymongo>=4.6
 itsdangerous>=2.1
 python-multipart>=0.0.9
+imageio-ffmpeg>=0.4.9

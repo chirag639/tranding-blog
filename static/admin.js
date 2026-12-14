@@ -24,6 +24,7 @@ $$(".tab").forEach(b => b.onclick = () => {
   if (b.dataset.tab === "live") setTimeout(drawWires, 50);
   if (b.dataset.tab === "views") loadViews();
 });
+if (location.hash.length > 1) $(`.tab[data-tab="${location.hash.slice(1).replace(/[^a-z]/g, "")}"]`)?.click();
 
 /* ---------------------------------------------------------------- agent office */
 function buildAgents(agents) {
@@ -271,8 +272,11 @@ async function editPost(slug) {
 /* ---------------------------------------------------------------- social sharing */
 const FIELD_LABEL = {bot_token: "Bot Token", chat_id: "चैनल (@username)", page_id: "Page ID", page_token: "Page Access Token",
   handle: "Handle (name.bsky.social)", app_password: "App Password", access_token: "Access Token", board_id: "Board ID",
-  instance: "सर्वर (जैसे mastodon.social)", webhook_url: "Webhook URL"};
-const SECRET = new Set(["bot_token", "page_token", "app_password", "access_token", "webhook_url"]);
+  instance: "सर्वर (जैसे mastodon.social)", webhook_url: "Webhook URL", ig_user_id: "Instagram User ID (सिर्फ Facebook वाले टोकन के साथ)",
+  client_id: "Google OAuth Client ID", client_secret: "Google OAuth Client Secret"};
+const SECRET = new Set(["bot_token", "page_token", "app_password", "access_token", "webhook_url", "client_secret"]);
+const LANG_NAME = {hi: "हिंदी", en: "English", hinglish: "Hinglish"};
+const OPT_NAME = {image: "फोटो पोस्ट", reel: "Reel (छोटा वीडियो)", public: "सबको दिखे (public)", unlisted: "सिर्फ लिंक से (unlisted)", private: "सिर्फ मुझे (private)"};
 const HELP = {
   telegram: "Telegram में @BotFather → /newbot → Bot Token मिलेगा। अपना चैनल बनाओ, बॉट को चैनल का Admin बनाओ। चैनल में @username वाला नाम डालो।",
   facebook: "developers.facebook.com → My Apps → App बनाओ → Graph API Explorer में अपना पेज चुनो (pages_manage_posts) → Page Access Token (long-lived)। Page ID पेज के About में मिलेगी।",
@@ -280,6 +284,8 @@ const HELP = {
   pinterest: "developers.pinterest.com → App बनाओ → Access Token (pins:write)। Board ID अपने बोर्ड से। नई App को Pinterest से approval लेना पड़ता है।",
   mastodon: "Mastodon → Preferences → Development → New application (write:statuses) → Access Token।",
   discord: "Discord सर्वर → चैनल की Settings → Integrations → Webhooks → New Webhook → Copy Webhook URL।",
+  instagram: "Instagram अकाउंट Professional (Business या Creator) होना चाहिए। developers.facebook.com → App बनाओ → 'Instagram API with Instagram login' जोड़ो → अपना अकाउंट जोड़कर Access Token (IGAA… से शुरू) बनाओ, यहाँ डालो। हर लेख से फोटो या Reel अपने-आप बनेगा, कैप्शन में लेख का लिंक और फोटो क्रेडिट रहेगा। टोकन हर ~20 दिन में अपने-आप नया होता रहेगा।",
+  youtube: "console.cloud.google.com → नया प्रोजेक्ट → 'YouTube Data API v3' चालू करो → OAuth consent screen (External, अपना ईमेल Test user में) → Credentials → OAuth client ID (Web application), Redirect URI ऊपर वाला। Client ID और Secret यहाँ डालकर सेव करो, फिर 'YouTube से जोड़ो' दबाओ। हर लेख से ~24 सेकंड का Short बनेगा। Google की जाँच होने तक नए प्रोजेक्ट के वीडियो private रह सकते हैं। रोज़ ~6 वीडियो की सीमा है।",
 };
 function lastShare(ch) {
   for (const p of OV.posts || []) { const r = p.shares?.[ch]; if (r) return r; }
@@ -293,10 +299,18 @@ function renderShare() {
     return `<div class="panel scard ${c.enabled ? "on" : ""}" data-ch="${ch}">
       <div class="panel-h"><h2>${esc(info.name)}</h2>
         <label class="switch"><input type="checkbox" class="s-en" ${c.enabled ? "checked" : ""}><span class="slider"></span></label></div>
-      ${info.fields.map(f => `<label>${FIELD_LABEL[f] || f}<input class="s-f" data-f="${f}" ${SECRET.has(f) ? 'autocomplete="off"' : ""} value="${esc(c[f] || "")}"></label>`).join("")}
-      <label>एक दिन में ज़्यादा से ज़्यादा<input class="s-max" type="number" min="1" max="100" value="${c.max_per_day || 24}"></label>
+      ${[...info.fields, ...(info.optional || [])].filter(f => !(ch === "youtube" && f === "refresh_token")).map(f => `<label>${FIELD_LABEL[f] || f}<input class="s-f" data-f="${f}" ${SECRET.has(f) ? 'autocomplete="off"' : ""} value="${esc(c[f] || "")}"></label>`).join("")}
+      ${Object.entries(info.options || {}).map(([k, vals]) => k === "langs"
+        ? `<div class="s-langs">किस भाषा के लेख जाएँ: ${["hi", "en"].map(l => `<label class="chk"><input type="checkbox" value="${l}" ${(c.langs || vals).includes(l) ? "checked" : ""}> ${LANG_NAME[l]}</label>`).join(" ")}</div>`
+        : `<label>${k === "format" ? "क्या डालें" : "वीडियो कौन देखे"}<select class="s-o" data-k="${k}">${vals.map(v => `<option value="${v}" ${(c[k] || vals[0]) === v ? "selected" : ""}>${OPT_NAME[v] || v}</option>`).join("")}</select></label>`).join("")}
+      ${ch === "instagram" && c.connected_as ? `<p class="help">✅ जुड़ा अकाउंट: @${esc(c.connected_as)}</p>` : ""}
+      ${ch === "youtube" ? `<p class="help">Redirect URI: <code>${esc(OV.base)}/admin/youtube/callback</code></p>
+        <div class="row2"><a class="btn small" href="/admin/youtube/connect">🔗 YouTube से जोड़ो</a>
+        <span class="st ${c.refresh_token ? "published" : "queued"}">${c.refresh_token ? "✅ जुड़ा हुआ" + (c.connected_as ? ": " + esc(c.connected_as) : "") : "अभी नहीं जुड़ा"}</span></div>` : ""}
+      <label>एक दिन में ज़्यादा से ज़्यादा<input class="s-max" type="number" min="1" max="100" value="${c.max_per_day || info.max_per_day || 24}"></label>
       <p class="help">${HELP[ch] || ""}</p>
-      <div class="row2"><button class="btn ghost small s-test">🧪 टेस्ट (नई पोस्ट शेयर करेगा)</button>${st}</div>
+      ${info.options ? `<div class="row2"><button class="btn ghost small s-prev">👀 नमूना देखो (कुछ पोस्ट नहीं होगा)</button></div>` : ""}
+      <div class="row2"><button class="btn ghost small s-test">${ch === "youtube" ? "🧪 टेस्ट (प्राइवेट वीडियो डालेगा)" : "🧪 टेस्ट (असली पोस्ट शेयर करेगा)"}</button>${st}</div>
     </div>`;
   }).join("");
   $$("#shareCards .s-test").forEach(b => b.onclick = async () => {
@@ -305,14 +319,29 @@ function renderShare() {
     await saveShare(true);
     const r = await api("/api/social/test", {method: "POST", body: JSON.stringify({channel: ch})});
     toast(r.ok ? "✅ टेस्ट पोस्ट चली गई!" : "❌ " + (r.error || "फेल").slice(0, 120));
-    b.disabled = false; b.textContent = "🧪 टेस्ट (नई पोस्ट शेयर करेगा)"; loadOverview();
+    b.disabled = false; loadOverview();
   });
+  $$("#shareCards .s-prev").forEach(b => b.onclick = async () => {
+    const card = b.closest(".scard"), r = await api("/api/social/preview");
+    if (!r.ok) return toast("❌ " + (r.error || "फेल"));
+    const sel = $(".s-o", card);
+    window.open(card.dataset.ch === "instagram" && (!sel || sel.value === "image") ? r.image : r.video, "_blank");
+  });
+  const yt = new URLSearchParams(location.search).get("yt");
+  if (yt && !renderShare.ytShown) {
+    renderShare.ytShown = true;
+    toast({ok: "✅ YouTube चैनल जुड़ गया। ऊपर का बटन ऑन करके सेव करें, तभी वीडियो जाएँगे।",
+      failed: "❌ YouTube नहीं जुड़ा, फिर से कोशिश करें", need_client: "पहले Client ID और Secret डालकर सेव करें"}[yt] || "");
+  }
 }
 async function saveShare(silent) {
   const social = {};
   $$("#shareCards .scard").forEach(card => {
     const c = {enabled: $(".s-en", card).checked, max_per_day: +$(".s-max", card).value || 24};
     $$(".s-f", card).forEach(i => c[i.dataset.f] = i.value);
+    $$(".s-o", card).forEach(i => c[i.dataset.k] = i.value);
+    const lg = $(".s-langs", card);
+    if (lg) c.langs = $$("input:checked", lg).map(i => i.value);
     social[card.dataset.ch] = c;
   });
   const r = await api("/api/settings", {method: "POST", body: JSON.stringify({social})});

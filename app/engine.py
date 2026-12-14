@@ -322,9 +322,10 @@ class Engine:
             done_topics += 1
             # share only one version per topic (so channels are not spammed 3×)
             share_lang = next((l for l in s.get("share_language_order", ["hi", "hinglish", "en"]) if l in arts), next(iter(arts)))
-            post = self.store.post(slugs[share_lang])
-            if post:
-                self._share(post, s)
+            for lang in [share_lang] + [l for l in arts if l != share_lang]:
+                post = self.store.post(slugs[lang])
+                if post:   # other languages only go to channels that asked for them (Instagram/YouTube)
+                    self._share(post, s, primary=(lang == share_lang))
 
         if written:
             self.flow("social", "indexer", f"{len(written)} नए पेज")
@@ -422,8 +423,11 @@ class Engine:
                     cnt[ch] = cnt.get(ch, 0) + 1
         return cnt
 
-    def _share(self, a, s):
-        chans = [c for c in social.CHANNELS if social.ready(c, (s.get("social") or {}).get(c) or {})]
+    def _share(self, a, s, primary=True):
+        chans = [c for c in social.CHANNELS if social.ready(c, (s.get("social") or {}).get(c) or {})
+                 and social.lang_ok(c, (s.get("social") or {}).get(c) or {}, a, primary)]
+        if not primary and not chans:
+            return
         self.flow("publisher", "social", "नया लिंक")
         if not chans:
             self.work("social", "कोई चैनल चालू नहीं")
@@ -434,7 +438,8 @@ class Engine:
             self.emit("social", "साइट URL पता नहीं — 'साइट और ऐड्स' में साइट URL डालें", "warn")
             return
         self.work("social", f"{len(chans)} जगह शेयर कर रहा है…")
-        res = social.share(a, base, s.get("social"), shares_today=self.shares_today())
+        res = social.share(a, base, s.get("social"), shares_today=self.shares_today(), primary=primary,
+                           ctx={"site": s, "save": self._save_social})
         a["shares"] = res
         self.store.save_post(a)
         ok = [social.CHANNELS[c]["name"] for c, r in res.items() if r["ok"]]
@@ -443,6 +448,9 @@ class Engine:
             self.emit("social", f"✅ शेयर हुआ: {', '.join(ok)}", "ok")
         if bad:
             self.emit("social", f"❌ शेयर नहीं हुआ: {'; '.join(bad)}", "warn")
+
+    def _save_social(self, ch, changes):
+        settings_mod.update(self.store, {"social": {ch: changes}}, internal=True)
 
     def _indexnow(self, s, slugs):
         key, base = s.get("indexnow_key"), self.base_url(s)
