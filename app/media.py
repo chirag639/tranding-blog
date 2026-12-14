@@ -48,10 +48,30 @@ def _host(base):
     return re.sub(r"^https?://(www\.)?", "", base or "").strip("/")
 
 
+GENERIC = {"news", "match", "team", "player", "players", "game", "games", "sport", "sports", "cricket", "football",
+           "soccer", "stadium", "action", "photo", "image", "live", "today", "india", "indian", "world", "people",
+           "crowd", "city", "with", "from", "after", "this", "that", "2025", "2026", "2027", "खबर", "मैच", "टीम"}
+WORD = re.compile(r"[\w\u0900-\u097F]+")
+
+
+def _keywords(text):
+    return {w for w in WORD.findall((text or "").lower()) if len(w) >= 4 and w not in GENERIC}
+
+
+def social_safe(post, im):
+    """A photo goes on Instagram/YouTube only if it clearly belongs to this story: the person/place photo found
+    by name, or a photo whose caption shares a specific word with the headline or topics. A loosely matched
+    'scene' photo (e.g. a baseball pitcher on a cricket story) is skipped and the branded card is used."""
+    if im.get("wiki_title"):
+        return True
+    story = _keywords(post.get("title")) | _keywords(" ".join(post.get("tags") or [])) | _keywords(post.get("topic"))
+    return bool(_keywords(im.get("alt")) & story)
+
+
 def _photos(post, n=3):
     """Download the post's own photos (already licence-checked when the post was made)."""
     out = []
-    for im in (post.get("images") or [])[:n + 2]:
+    for im in [i for i in (post.get("images") or []) if social_safe(post, i)][:n + 2]:
         for u in (im.get("url"), im.get("thumb")):
             if not u:
                 continue
