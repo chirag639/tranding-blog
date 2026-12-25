@@ -3,6 +3,10 @@ import re
 
 
 def mock_article(prompt: str) -> str:
+    if "Which photos fit this story" in prompt:
+        return "1, 2"
+    if "exact English Wikipedia article titles" in prompt:
+        return "Washington Sundar"
     if "=== Draft ===" in prompt:
         return "OK"
     if "List every useful fact" in prompt:

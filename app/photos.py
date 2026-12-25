@@ -141,7 +141,7 @@ def _openverse(query, n):
                     "credit": p.get("creator") or p.get("source") or "Openverse",
                     "credit_url": p.get("creator_url") or p.get("foreign_landing_url"),
                     "source": (p.get("source") or "Openverse").replace("_", " ").title(), "license": lic,
-                    "license_url": p.get("license_url"), "id": f"openverse:{p['id']}",
+                    "license_url": p.get("license_url"), "title": (p.get("title") or "")[:160], "id": f"openverse:{p['id']}",
                     "meta": " ".join([p.get("title") or ""] + [t.get("name", "") for t in (p.get("tags") or [])[:25]])})
     return out
 
@@ -216,90 +216,101 @@ def generic_photo(category, used, lang="hi", context=""):
     return None
 
 
-def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), context="", category="news"):
-    """Photos that really match the story, best first:
-    1. the Wikipedia photo of each main person/team/place/product named in the story (free Commons licence)
-    2. the Wikipedia photo of the trending topic itself
-    3. scene photos for the writer's search phrases (Commons, Openverse, Pexels)
-    queries: [(english_search_phrase, alt_text)]. Returns up to n distinct photos."""
+JUDGE_SYSTEM = "You are the photo editor of an Indian news site. You are strict: a wrong photo is worse than no photo."
+
+JUDGE_PROMPT = """Story: {story}
+
+Photos (only their title/description is known):
+{rows}
+
+Which photos fit this story? Accept a photo only if it shows
+- a person, team, company, place or product that this story is mainly about, or
+- a neutral scene or object of exactly this subject (a cyber attack story: a computer screen; a fog story: a foggy road).
+Reject: another person, politician, team, country, sport or event; sad or artistic pictures; logos, maps, documents;
+anything whose description does not make clear what it shows.
+Answer with the numbers only, best first, like: 3, 1
+If none fits, answer: NONE"""
+
+NAMES_PROMPT = """Story: {story}
+
+Write the exact English Wikipedia article titles of the 1 to 4 main people, teams, companies, places or products in this story,
+most important first, one per line. Full names (e.g. "Narendra Modi", "Bank of India", "Jake Paul"). Nothing else."""
+
+
+def judge(story, cands):
+    """Ask the AI which candidate photos really belong to the story. Returns them best first."""
+    from . import llm
+    rows = "\n".join(f"{k}. {re.sub(r'[_%]+', ' ', unquote(_describe(c)))[:230]}" for k, c in enumerate(cands, 1))
+    out, _ = llm.complete(JUDGE_SYSTEM, JUDGE_PROMPT.format(story=story[:700], rows=rows), min_len=0)
+    if "NONE" in out.upper():
+        return []
+    order = [int(x) for x in re.findall(r"\d+", out.strip().splitlines()[-1])]
+    return [cands[k - 1] for k in dict.fromkeys(order) if 0 < k <= len(cands)]
+
+
+def _describe(c):
+    wiki = f"Main photo of the Wikipedia article '{c['wiki_title']}'. " if c.get("wiki_title") else ""
+    return wiki + (c.get("meta") or c.get("title") or str(c.get("page") or c.get("url") or ""))
+
+
+def story_names(story):
+    """Main names of an older story that was saved without them."""
+    from . import llm
+    out, _ = llm.complete(JUDGE_SYSTEM, NAMES_PROMPT.format(story=story[:900]), min_len=2)
+    return [x.strip(" -*•\"'.0123456789") for x in out.splitlines() if 2 < len(x.strip()) < 60][:4]
+
+
+def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), context="", category="news", extra=()):
+    """Photos that really match the story: collect candidates (Wikipedia photo of each main name and of the topic, then
+    scene photos for the writer's phrases), let the AI photo editor accept or reject each one, and if nothing fits use one
+    generic photo labelled "प्रतीकात्मक तस्वीर". queries: [(english_search_phrase, alt_text)]. Returns up to n photos."""
+    if n <= 0:
+        return []
     used = set(used_ids)
-    picked, ids = [], set()
-    # The same player/team may be in many posts, so their photo may repeat across posts (never twice in one post).
-    for name in [e for e in (entities or []) if e][:4]:
-        if len(picked) >= max(1, n - 1):      # keep at least one slot for a scene photo
-            break
-        try:
-            lead = wikipedia_lead(name, "en")
-        except Exception:
-            lead = None
-        if lead and lead["id"] not in ids:
-            lead["alt"] = lead.get("wiki_title") or name
-            ids.add(lead["id"])
-            picked.append(lead)
     context = context or " ".join([topic or ""] + [q for q, _ in queries])
-    if topic and n > 0 and len(picked) < n and len(topic.split()) > 1:   # one-word topics ("District") are too vague
+    cands, ids = [], set()
+
+    def add(p):
+        if p and p["id"] not in ids and not BAD_TITLE.search(p.get("title") or ""):
+            ids.add(p["id"])
+            cands.append(p)
+
+    for name in [e for e in (entities or []) if e][:4]:      # the same player's photo may repeat across posts
+        lead = wikipedia_lead(name, "en")
+        if lead:
+            lead["alt"] = lead.get("wiki_title") or name
+            add(lead)
+    if topic and len(topic.split()) > 1:                     # one-word topics ("District") are too vague
         lead = wikipedia_lead(topic, lang)
-        if lead and geo.foreign_places(lead.get("meta", "") + " " + lead.get("wiki_title", "")) - geo.foreign_places(context):
-            lead = None
-        if lead and lead["id"] not in ids and (lead["id"] not in used or not picked):
+        if lead and not geo.foreign_places(lead.get("meta", "") + " " + lead.get("wiki_title", "")) - geo.foreign_places(context):
             lead["alt"] = lead.get("wiki_title") or topic
-            ids.add(lead["id"])
-            picked.append(lead)
-    used |= ids
-    for i, (q, alt) in enumerate(queries):
-        if len(picked) >= n:
-            break
+            add(lead)
+    for p in extra:
+        add(p)
+    label = "Representational photo" if lang == "en" else "प्रतीकात्मक तस्वीर"
+    for q, alt in queries:
+        got = 0
         for source in SOURCES:
+            if got >= 4 or len(cands) >= 14:
+                break
             try:
-                found = [p for p in source(q, n) if p["id"] not in used and fits(p, q, context)]
+                found = [p for p in source(q, n) if p["id"] not in used and fits(p, q, context)][:4]
             except Exception as e:
                 log(f"  फ़ोटो सर्च फेल ({source.__name__[1:]}): {str(e)[:120]}")
                 continue
-            if found:
-                photo = found[0]
-                photo["alt"] = alt or q
-                used.add(photo["id"])
-                picked.append(photo)
-                break
-    # nothing at all? the phrases were too specific — retry with their first 2-3 words ("cricket stadium night" ->
-    # "cricket stadium"), which almost always finds a real, matching scene photo
+            for p in found:
+                p["alt"] = f"{label}: {alt}" if alt else label
+                add(p)
+            got += len(found)
+    picked = []
+    if cands:
+        try:
+            picked = judge(context, cands)[:n]
+            log(f"  🖼️ फ़ोटो एडिटर: {len(cands)} में से {len(picked)} सही लगीं")
+        except Exception as e:      # AI not available: only photos of the story's own names are safe
+            log(f"  फ़ोटो एडिटर उपलब्ध नहीं ({str(e)[:80]})")
+            picked = [p for p in cands if p.get("wiki_title")][:n]
     if not picked:
-        short = []
-        for q, alt in queries:
-            w = q.split()
-            for k in (3, 2):
-                if len(w) > k and " ".join(w[:k]) not in [x[0] for x in short]:
-                    short.append([" ".join(w[:k]), alt])
-        for q, alt in short:
-            if len(picked) >= n:
-                break
-            for source in SOURCES:
-                try:
-                    found = [p for p in source(q, n) if p["id"] not in used and fits(p, q, context)]
-                except Exception as e:
-                    log(f"  फ़ोटो सर्च फेल ({source.__name__[1:]}): {str(e)[:120]}")
-                    continue
-                if found:
-                    found[0]["alt"] = alt or q
-                    used.add(found[0]["id"])
-                    picked.append(found[0])
-                    break
-    # not enough distinct queries? take extra results from the first query
-    if len(picked) < n and queries:
-        for source in SOURCES:
-            try:
-                for p in source(queries[0][0], n):
-                    if len(picked) >= n:
-                        break
-                    if p["id"] not in used and fits(p, queries[0][0], context):
-                        p["alt"] = queries[0][1] or queries[0][0]
-                        used.add(p["id"])
-                        picked.append(p)
-            except Exception:
-                pass
-            if len(picked) >= n:
-                break
-    if not picked and n > 0:
         g = generic_photo(category, used, lang, context)
         if g:
             picked.append(g)

@@ -44,7 +44,7 @@ async def lifespan(_app):
     threading.Thread(target=views.loop, daemon=True).start()
     threading.Thread(target=popular_loop, daemon=True).start()
     from . import quality
-    threading.Thread(target=lambda: (quality.audit(store), quality.cleanup_dec25(store), quality.upgrade_dec25(store)), daemon=True).start()
+    threading.Thread(target=lambda: (quality.audit(store), quality.cleanup_dec25(store), quality.upgrade_dec25(store), quality.rephoto_dec25(store)), daemon=True).start()
     log(f"App ready — storage: {store.kind}")
     yield
 
