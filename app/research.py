@@ -218,9 +218,12 @@ def research(topic: dict, cfg) -> dict:
         log(f"  🧹 {dropped} बेमेल खबरें हटाईं (दूसरी कहानी / दूसरा देश)")
 
     full_texts = []
-    for n in topic.get("news", [])[:3]:  # direct publisher URLs from Trends
-        if n.get("url"):
-            t = article_text(n["url"])
+    direct = [n for n in news if n.get("url") and "news.google.com" not in n["url"]]
+    for n in direct[:6]:  # real publisher pages (Google News links cannot be opened)
+        if len(full_texts) >= 4:
+            break
+        if n["source"] not in {x["source"] for x in full_texts}:
+            t = article_text(n["url"], 4500)
             if len(t) > 400:
                 full_texts.append({"source": n.get("source", ""), "title": n["title"], "url": n["url"], "text": t})
 
@@ -238,7 +241,8 @@ def research(topic: dict, cfg) -> dict:
 def research_is_enough(r: dict) -> bool:
     """Never write from thin air: require real coverage to work from."""
     chars = sum(len(t["text"]) for t in r["full_texts"]) + sum(len(n["title"]) + len(n["snippet"]) for n in r["news"])
-    return len(r["news"]) >= 2 and chars >= 600
+    outlets = {n.get("source") for n in r["news"] if n.get("source")}
+    return len(outlets) >= 2 and chars >= 600 and sum(len(t["text"]) for t in r["full_texts"]) >= 1200
 
 
 def is_writable_topic(topic: str, cfg) -> bool:

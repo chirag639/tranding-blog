@@ -6,12 +6,12 @@ DEFAULTS = {
     "enabled": True,
     "posts_per_run": 1,
     "interval_minutes": 60,
-    "max_posts_per_day": 24,
+    "max_posts_per_day": 5,
     "active_from": 0,      # hour 0-23 (IST)
     "active_to": 24,       # hour 1-24 (IST)
     "topic_source": "trends_then_queue",   # trends_then_queue | queue_then_trends | queue_only
     "topic_queue": [],
-    "min_words": 900,
+    "min_words": 400,
     "images_per_post": 3,
     "skip_topic_if_covered_within_days": 3,
     "language": "hi",

@@ -123,3 +123,50 @@ def cleanup_dec25(store):
         log(f"🧹 SEO सफ़ाई: {len(done)} पुराने लेख ठीक किए, रोज़ की लिमिट {old} → {min(old, MAX_PER_DAY)}")
     except Exception as e:
         log(f"seo cleanup failed: {e}")
+
+
+# ---- second step (25 Dec 2026): 5 good posts a day, and a photo on recent posts that have none
+UPGRADE_KEY = "quality_upgrade_2026_12_25"
+TEXT_FIXES = {   # India won the 1985 World Championship of Cricket; the World Cup was 1983
+    "gavaskar-dictator-remarks-hindi": [
+        ("1985 के विश्व कप जीतने वाली टीम", "1985 की वर्ल्ड चैंपियनशिप ऑफ क्रिकेट जीतने वाली टीम"),
+        ("1985 में भारत को विश्व कप जीताने", "1985 में भारत को वर्ल्ड चैंपियनशिप ऑफ क्रिकेट जिताने"),
+        ("1985 के विश्व कप टीम", "1985 की वर्ल्ड चैंपियनशिप ऑफ क्रिकेट टीम"),
+        ("Gambrih", "Gambhir"), ("Gambri\u200bh", "Gambhir")],
+}
+
+
+def upgrade_dec25(store):
+    from . import photos
+    try:
+        if store.get(UPGRADE_KEY):
+            return
+        cfg = store.get("settings", {}) or {}
+        cfg.update(max_posts_per_day=5, posts_per_run=1, min_words=400, images_per_post=max(2, int(cfg.get("images_per_post", 3))))
+        if cfg.get("active_from", 0) == 0 and cfg.get("active_to", 24) == 24:
+            cfg.update(active_from=6, active_to=22)      # publish while readers are awake
+        store.put("settings", cfg)
+        store.put(UPGRADE_KEY, {"state": "started"})     # a restart must not repeat the settings change
+        for slug, pairs in TEXT_FIXES.items():
+            p = store.post(slug)
+            if p:
+                for k in ("body", "excerpt", "title", "description"):
+                    for old, new in pairs:
+                        p[k] = (p.get(k) or "").replace(old, new)
+                store.save_post(p)
+        done = []
+        for p in [p for p in store.public_posts()[:60] if not p.get("images")]:
+            bad = WRONG_PHOTOS.get(p["slug"], "\0")
+            used = {i["id"] for q in store.posts()[:300] for i in (q.get("images") or [])}
+            story = _story_text(p)
+            found = photos.find_images(p.get("image_queries") or [], 2, used, topic=p.get("topic"), lang=p.get("lang") or "hi",
+                                       entities=p.get("entities") or [], category=p.get("category", "news"), context=story)
+            found = [i for i in found if bad not in str(i).lower().replace(" ", "_") and not wrong_photo(i, story)]
+            if found:
+                p["images"] = [{k: v for k, v in i.items() if k != "meta"} for i in found]
+                store.save_post(p)
+                done.append(p["slug"])
+        store.put(UPGRADE_KEY, {"state": "done", "photos_added": done})
+        log(f"📸 {len(done)} पुराने लेखों में फ़ोटो जोड़ी; रोज़ की लिमिट 5")
+    except Exception as e:
+        log(f"quality upgrade failed: {e}")

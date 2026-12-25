@@ -112,7 +112,7 @@ def _openai_compatible(base_url, key, model, system, prompt, extra_headers=None,
     headers.update(extra_headers or {})
     payload = {
         "model": model,
-        "temperature": 0.7,
+        "temperature": 0.4,
         "max_tokens": max_tokens,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
     }
@@ -154,7 +154,7 @@ def _gemini_call(model, system, prompt):
     r = requests.post(url, headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=TIMEOUT, json={
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 16000},
+        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 16000},
     })
     _check(r)
     cand = (r.json().get("candidates") or [{}])[0]
@@ -412,7 +412,7 @@ def redact(text: str) -> str:
     return _SECRET.sub(lambda m: (m.group(1) or "") + "***", text or "")
 
 
-def complete(system: str, prompt: str) -> tuple[str, str]:
+def complete(system: str, prompt: str, min_len: int = 500) -> tuple[str, str]:
     """Return (text, provider_name). Tries every configured provider, 2 attempts each."""
     names = available()
     if not names:
@@ -427,7 +427,7 @@ def complete(system: str, prompt: str) -> tuple[str, str]:
         for attempt in range(2):
             try:
                 text = fn(system, prompt)
-                if text and len(text) > 500:
+                if text and len(text) > min_len:
                     return text, name
                 raise LLMError("empty response")
             except Exception as e:

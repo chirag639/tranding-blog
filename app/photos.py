@@ -183,7 +183,40 @@ def fits(photo, query, context):
 SOURCES = (_commons, _openverse, _pexels)
 
 
-def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), context=""):
+# Generic but honest scenes, shown with the label "प्रतीकात्मक तस्वीर" (representational photo).
+GENERIC = {
+    "news": ["newspapers stack", "newspaper reading"], "sports": ["cricket ball", "stadium floodlights"],
+    "entertainment": ["cinema seats", "film camera"], "tech": ["smartphone hand", "laptop keyboard"],
+    "business": ["indian rupee", "calculator money"], "education": ["students classroom", "exam pencil"],
+    "lifestyle": ["tea cup", "flowers garden"], "world": ["globe", "world newspapers"],
+}
+
+
+CRICKET = re.compile(r"cricket|\bipl\b|\bt20|\bodi\b|bcci|wicket|क्रिकेट|विकेट|टी20", re.I)
+
+
+def generic_photo(category, used, lang="hi", context=""):
+    """One representational photo for the category, clearly labelled as such."""
+    phrases = GENERIC.get(category) or GENERIC["news"]
+    if category == "sports" and not CRICKET.search(context or ""):
+        phrases = ["running track", "sports shoes"]
+    for q in phrases:
+        for source in SOURCES:
+            try:
+                found = [p for p in source(q, 6) if fits(p, q, q)]
+            except Exception as e:
+                log(f"  फ़ोटो सर्च फेल ({source.__name__[1:]}): {str(e)[:120]}")
+                continue
+            fresh = [p for p in found if p["id"] not in used] or found
+            if fresh:
+                p = dict(fresh[0])
+                p["alt"] = "Representational photo" if lang == "en" else "प्रतीकात्मक तस्वीर"
+                p["generic"] = True
+                return p
+    return None
+
+
+def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), context="", category="news"):
     """Photos that really match the story, best first:
     1. the Wikipedia photo of each main person/team/place/product named in the story (free Commons licence)
     2. the Wikipedia photo of the trending topic itself
@@ -266,6 +299,10 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), con
                 pass
             if len(picked) >= n:
                 break
+    if not picked and n > 0:
+        g = generic_photo(category, used, lang, context)
+        if g:
+            picked.append(g)
     return picked
 
 

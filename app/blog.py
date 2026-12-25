@@ -95,7 +95,7 @@ def inject_ads(body_html, s):
     return body_html
 
 
-def figure(img, eager=False):
+def figure(img, eager=False, fallback=""):
     if not img:
         return ""
     from html import escape as h
@@ -104,8 +104,10 @@ def figure(img, eager=False):
         credit = f'<a href="{h(img["credit_url"])}" rel="nofollow noopener" target="_blank">{credit}</a>'
     lic = f' · {h(img["license"])}' if img.get("license") and img.get("source") != "Pexels" else ""
     size = f' width="{img["width"]}" height="{img["height"]}"' if img.get("width") and img.get("height") else ""
+    onerr = (f"this.onerror=null;this.src='{h(fallback)}';var c=this.nextElementSibling;if(c)c.style.display='none'"
+             if fallback else "this.closest('figure').style.display='none'")
     return (f'<figure class="photo"><img src="{h(img["url"])}" alt="{h(img.get("alt", ""))}"{size} '
-            f'onerror="this.closest(\'figure\').style.display=\'none\'" '
+            f'onerror="{onerr}" '
             f'loading="{"eager" if eager else "lazy"}" decoding="async">'
             f'<figcaption>{h(img.get("alt", ""))} <span>📷 {credit} / {h(img.get("source", ""))}{lic}</span></figcaption></figure>')
 
@@ -378,7 +380,7 @@ def render_post(s, base, posts, p):
         T=T, how=how, noindex=lang == "hinglish", page_lang=LANG_META.get(lang, (lang,))[0], switch=switch, langs=hl,
         **ctx(s, base, posts), page_keywords=", ".join(p.get("tags", [])[:12]), post=p, body_html=body_html, toc=list(toc), cat_name=cat_name, url=url, image=image,
         ld=ld, title=p["title"], description=desc, og_type="article",
-        hero=figure(imgs[0], eager=True) if imgs else "",
+        hero=figure(imgs[0], eager=True, fallback=card) if imgs else "",
         ad_bottom=ad_unit(s, "in_article_bottom"), related=related(p, posts),
         read_min=max(2, round(p.get("word_count", 900) / 200)))
 

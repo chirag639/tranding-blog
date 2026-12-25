@@ -3,6 +3,10 @@ import re
 
 
 def mock_article(prompt: str) -> str:
+    if "=== Draft ===" in prompt:
+        return "OK"
+    if "List every useful fact" in prompt:
+        return "- Officials gave a detail about the event [Example Times]\n" * 12
     import os, time
     time.sleep(float(os.getenv("MOCK_DELAY", "0.4")) * 5)
     topic = re.search(r"Trending search topic: (.+)", prompt).group(1).strip()
@@ -17,7 +21,7 @@ def mock_article(prompt: str) -> str:
     para = para or (f"{topic} को लेकर आज लोग काफ़ी सर्च कर रहे हैं। इस लेख में हम आसान भाषा में समझेंगे कि मामला क्या है, "
             f"यह क्यों ट्रेंड कर रहा है और आगे क्या हो सकता है। यह टेस्ट पैराग्राफ़ सिर्फ़ ऑटोमेशन जाँचने के लिए है। ")
     sections = "\n\n".join(f"## {h}\n\n{para * 4}\n\n### ज़रूरी बात\n\n{para * 2}"
-                           for h in [f"{topic} क्या है", "पूरा मामला", "यह क्यों ज़रूरी है", "आगे क्या होगा"])
+                           for h in [f"{topic} क्या है", "पूरा मामला", f"{topic} पर ताज़ा जानकारी", f"{topic} की तारीख़ें"])
     table = "| बिंदु | जानकारी |\n|---|---|\n| विषय | " + topic + " |\n| स्थिति | ट्रेंडिंग |"
     return f"""@@TITLE@@
 {topic}: पूरी जानकारी, क्यों हो रहा है ट्रेंड
@@ -52,7 +56,7 @@ crowd watching screen | लोग स्क्रीन देखते हु�
 
 {table}
 
-## निष्कर्ष के तौर पर
+## अब किसका इंतज़ार
 
 {para}
 @@FAQ@@
