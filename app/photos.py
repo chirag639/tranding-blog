@@ -79,10 +79,10 @@ def wikipedia_lead(topic, lang, quiet=False):
             d = requests.get(f"https://{wl}.wikipedia.org/api/rest_v1/page/summary/{quote(title)}", headers=UA, timeout=20).json()
             if d.get("type") == "disambiguation":   # "Shadab (disambiguation)" pages have no real subject photo
                 continue
-            src = (d.get("originalimage") or {}).get("source", "")
+            src = (d.get("originalimage") or {}).get("source", "").split("?")[0]   # Wikipedia adds "?utm_source=..."
             if "/wikipedia/commons/" not in src:        # local (non-free / fair-use) file → skip
                 continue
-            fname = unquote(src.split("/")[-1])
+            fname = unquote(src.split("/")[-2] if "/thumb/" in src else src.split("/")[-1])
             info = _commons_info([f"File:{fname}"])
             if info and info[0]["orig_width"] >= 600:
                 info[0]["wiki_title"] = d.get("title", title)

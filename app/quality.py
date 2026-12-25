@@ -6,6 +6,7 @@
   "13 December" horoscope round-ups) are hidden (not deleted — the dashboard can show them again)
 """
 import re
+import time
 
 from . import geo, research
 from .common import log
@@ -158,7 +159,7 @@ def upgrade_dec25(store):
         log(f"quality upgrade failed: {e}")
 
 
-REPHOTO_KEY = "rephoto_v2_2026_12_25"
+REPHOTO_KEY = "rephoto_v3_2026_12_25"
 REPHOTO_POSTS = 80
 
 
@@ -188,6 +189,7 @@ def rephoto_dec25(store):
                 store.save_post(cur)
             st["done"].append(p["slug"])
             store.put(REPHOTO_KEY, st)
+            time.sleep(1)      # be gentle with Wikipedia
         st["finished"] = True
         store.put(REPHOTO_KEY, st)
         log(f"🖼️ {len(st['done'])} लेखों की फ़ोटो दोबारा जाँची")
