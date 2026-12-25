@@ -10,7 +10,7 @@
 <div class="grid">
 {% for p in posts %}
   <a class="card{% if loop.first and is_home %} big{% endif %}" href="{{ base }}/{{ p.slug }}/">
-    <img src="{% if p.images %}{{ p.images[0].thumb }}{% else %}{{ base }}/og/{{ p.slug }}.jpg{% endif %}" alt="{{ p.title }}" width="1200" height="630" {% if p.images %}data-f="{{ p.images[0].url }}" {% endif %}onerror="if(this.dataset.f){this.src=this.dataset.f;this.dataset.f=''}else{this.onerror=null;this.src='{{ base }}/og/{{ p.slug }}.jpg'}" loading="{% if loop.index > 2 %}lazy{% else %}eager{% endif %}">
+    <img src="{{ p|card_thumb(base) }}" alt="{{ p.title }}" width="1200" height="630" {% if p.images %}data-f="{{ p.images[0].url }}" {% endif %}onerror="if(this.dataset.f){this.src=this.dataset.f;this.dataset.f=''}else{this.onerror=null;this.src='{{ base }}/og/{{ p.slug }}.jpg'}" loading="{% if loop.index > 2 %}lazy{% else %}eager{% endif %}">
     <div class="card-b">
       <span class="pill">{{ nav[p.category] or p.category }}</span>{% if p.lang == "en" %}<span class="pill lang">English</span>{% elif p.lang == "hinglish" %}<span class="pill lang">Hinglish</span>{% endif %}
       <h2>{{ p.title }}</h2>
@@ -26,7 +26,7 @@
 <ol class="poplist">{% for r in popular %}<li><a href="{{ base }}/{{ r.slug }}/">{{ r.title }}</a></li>{% endfor %}</ol></section>{% endif %}
 {% for sec in sections %}
 <section class="block"><h2 class="block-h"><a href="{{ base }}/category/{{ sec.key }}/">{{ sec.name }}</a><a class="more" href="{{ base }}/category/{{ sec.key }}/">सभी देखें →</a></h2>
-<div class="row">{% for p in sec.posts %}<a class="tile" href="{{ base }}/{{ p.slug }}/"><img src="{% if p.images %}{{ p.images[0].thumb }}{% else %}{{ base }}/og/{{ p.slug }}.jpg{% endif %}" alt="{{ p.title }}" width="1200" height="630" loading="lazy" {% if p.images %}data-f="{{ p.images[0].url }}" {% endif %}onerror="if(this.dataset.f){this.src=this.dataset.f;this.dataset.f=''}else{this.onerror=null;this.src='{{ base }}/og/{{ p.slug }}.jpg'}"><span>{{ p.title }}</span></a>{% endfor %}</div></section>
+<div class="row">{% for p in sec.posts %}<a class="tile" href="{{ base }}/{{ p.slug }}/"><img src="{{ p|card_thumb(base) }}" alt="{{ p.title }}" width="1200" height="630" loading="lazy" {% if p.images %}data-f="{{ p.images[0].url }}" {% endif %}onerror="if(this.dataset.f){this.src=this.dataset.f;this.dataset.f=''}else{this.onerror=null;this.src='{{ base }}/og/{{ p.slug }}.jpg'}"><span>{{ p.title }}</span></a>{% endfor %}</div></section>
 {% endfor %}
 <p class="all-news"><a href="{{ base }}/latest/">सभी ताज़ा खबरें देखें →</a></p>
 {% endif %}

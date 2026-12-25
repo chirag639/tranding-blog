@@ -163,7 +163,8 @@ def fits(photo, query, context):
     meta_w = geo.words(meta)
     qw = {w for w in geo.words(query) if w not in STOP and len(w) > 2}
     stem = lambda ws: {w[:5] for w in ws}
-    if qw and not (stem(qw) & stem(meta_w)):
+    hits = len(stem(qw) & stem(meta_w))
+    if qw and hits < (2 if len(stem(qw)) >= 3 else 1):   # "oil well testing" must match more than one stray word
         return False
     foreign = geo.foreign_places(meta) - geo.foreign_places(context)
     if foreign:

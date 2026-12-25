@@ -185,6 +185,23 @@ class Store:
         self._posts = None
         self._plock = threading.Lock()
 
+        self._settings = (0.0, None)
+
+    def get(self, key, default=None):
+        """Settings are read several times per page view: keep them 30 s (saving from the dashboard refreshes at once)."""
+        if key != "settings":
+            return self.b.get(key, default)
+        at, val = self._settings
+        if val is None or time.time() - at > 30:
+            val = self.b.get(key, {}) or {}
+            self._settings = (time.time(), val)
+        return json.loads(json.dumps(val))
+
+    def put(self, key, value):
+        self.b.put(key, value)
+        if key == "settings":
+            self._settings = (0.0, None)
+
     def __getattr__(self, name):
         return getattr(self.b, name)
 

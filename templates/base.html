@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ title }}{% if not is_home %} | {{ cfg.site_name }}{% endif %}</title>
+<title>{{ title }}{% if not is_home and title|length <= 45 %} | {{ cfg.site_name }}{% endif %}</title>
 <meta name="description" content="{{ description }}">
 {% if page_keywords %}<meta name="keywords" content="{{ page_keywords }}">{% endif %}
 <link rel="canonical" href="{{ url }}">
 {% if noindex %}<meta name="robots" content="noindex, follow">{% else %}<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">{% endif %}
 <meta property="og:site_name" content="{{ cfg.site_name }}">
-<meta property="og:locale" content="{{ cfg.locale }}">
+<meta property="og:locale" content="{{ 'en_IN' if page_lang == 'en' else cfg.locale }}">
 <meta property="og:type" content="{{ og_type }}">
 <meta property="og:title" content="{{ title }}">
 <meta property="og:description" content="{{ description }}">
@@ -38,7 +38,7 @@
 <div class="topline"><div class="wrap"><span>{{ today }}</span><span class="tl-links"><a href="{{ base }}/hindi/">हिंदी</a> · <a href="{{ base }}/english/">English</a></span></div></div>
 <header class="site-header">
   <div class="wrap bar">
-    <a class="brand" href="{{ base }}/"><img src="{{ base }}/logo.png" alt="" width="34" height="34"><span>{{ cfg.site_name }}</span></a>
+    <a class="brand" href="{{ base }}/"><img src="{{ base }}/static/brand/logo-96.png" alt="" width="34" height="34"><span>{{ cfg.site_name }}</span></a>
     <form class="search" action="{{ base }}/search/" method="get" role="search"><input type="search" name="q" value="{{ query or '' }}" placeholder="खबर खोजें…" aria-label="खबर खोजें" maxlength="80"><button type="submit" aria-label="खोजें">🔍</button></form>
   </div>
   <nav class="cats"><div class="wrap">

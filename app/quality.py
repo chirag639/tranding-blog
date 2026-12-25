@@ -5,6 +5,8 @@
 * posts built on a vague one-word or date trend that mixed in foreign coverage ("District" + Louisiana runoff,
   "13 December" horoscope round-ups) are hidden (not deleted — the dashboard can show them again)
 """
+import re
+
 from . import geo, research
 from .common import log
 
@@ -65,3 +67,59 @@ def audit(store):
         log(f"🧹 क्वालिटी ऑडिट: {fixed_photos} गलत फ़ोटो हटाईं, {len(hidden)} कमज़ोर पोस्ट छुपाईं {hidden[:8]}")
     except Exception as e:
         log(f"quality audit failed: {e}")
+
+
+# ---- one-time clean-up after the SEO audit of 25 Dec 2026
+CLEANUP_KEY = "seo_cleanup_2026_12_25"
+MAX_PER_DAY = 8
+WRONG_PHOTOS = {   # slug -> part of the file name of a photo that shows something else
+    "ongc-assam-tripura-oil-gas-discovery-hindi": "deepwater_horizon",
+    "delhi-fog-2026-flight-cancellations-hindi": "amritsar_airport",
+    "gavaskar-dictator-remarks-hindi": "graeme_smith",
+}
+BLANK_NUMBER = re.compile(r"[-\u2010-\u2015]\s?\?(?=\s|\*|$)", re.M)
+UNSOURCED_TABLE = re.compile(r"^###[ \t]*विकास चरण.*?(?=^#{2,3}[ \t])", re.M | re.S)
+
+
+def _clean_post(p):
+    """Fix one old post in place. Returns what changed."""
+    from .engine import GAMBLING
+    did = []
+    body = BLANK_NUMBER.sub("", p.get("body", ""))
+    if p["slug"] == "ongc-assam-tripura-oil-gas-discovery-hindi":
+        body = UNSOURCED_TABLE.sub("", body)
+    if body != p.get("body", ""):
+        p["body"] = body
+        did.append("text")
+    bad = WRONG_PHOTOS.get(p["slug"])
+    if bad:
+        imgs = p.get("images") or []
+        keep = [i for i in imgs if bad not in " ".join(str(v) for v in i.values()).lower().replace(" ", "_")]
+        if len(keep) != len(imgs):
+            p["images"] = keep
+            did.append("photo")
+    if not p.get("hidden") and GAMBLING.search(f"{p.get('topic', '')} {p.get('title', '')}"):
+        p["hidden"], p["hidden_reason"] = True, "सट्टा/बेटिंग से जुड़ा लेख (AdSense-safe नहीं)"
+        did.append("hidden")
+    return did
+
+
+def cleanup_dec25(store):
+    try:
+        if store.get(CLEANUP_KEY):
+            return
+        done = {}
+        for p in list(store.posts()):
+            did = _clean_post(p)
+            if did:
+                store.save_post(p)
+                done[p["slug"]] = did
+        cfg = store.get("settings", {}) or {}
+        old = cfg.get("max_posts_per_day", 24)
+        if old > MAX_PER_DAY:      # can be raised again from the dashboard; this runs only once
+            cfg["max_posts_per_day"] = MAX_PER_DAY
+            store.put("settings", cfg)
+        store.put(CLEANUP_KEY, {"posts": done, "old_max_posts_per_day": old})
+        log(f"🧹 SEO सफ़ाई: {len(done)} पुराने लेख ठीक किए, रोज़ की लिमिट {old} → {min(old, MAX_PER_DAY)}")
+    except Exception as e:
+        log(f"seo cleanup failed: {e}")

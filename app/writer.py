@@ -36,7 +36,7 @@ Hard rules:
 
 FORMAT = """Output format (keep the @@ markers exactly, nothing before the first marker):
 @@TITLE@@
-<SEO title, max 65 characters, focus keyword near the start, no clickbait>
+<SEO title, max 55 characters, focus keyword near the start, no clickbait>
 @@SLUG@@
 <english-ascii-url-slug, 3-7 words, lowercase, hyphens>
 @@META@@
@@ -147,6 +147,10 @@ BANNED = ["as an ai", "language model", "i cannot", "research notes", "sources p
           "lorem ipsum", "[insert", "{{"]
 
 
+# "नॉर्थ बरामुरा-? कुआँ", "XX", "TBD": the model left a blank where a fact is missing
+BLANKS = re.compile(r"[-\u2010-\u2015]\s?\?(?=\s|\*|$)|\bTBD\b|\bXX+\b|\[[^\]\n]{0,30}(?:नाम|तारीख|name|date|number)[^\]\n]{0,30}\](?!\()", re.M)
+
+
 def quality_problems(a: dict, cfg: dict) -> list[str]:
     p = []
     wc = word_count(a["body"])
@@ -160,6 +164,9 @@ def quality_problems(a: dict, cfg: dict) -> list[str]:
         p.append("missing/too long title")
     if len(a["description"]) < 70:
         p.append("meta description too short")
+    blank = BLANKS.search(a["title"] + "\n" + a["body"])
+    if blank:
+        p.append(f"has a blank left in place of a fact ('{blank.group(0).strip()}'): remove that detail")
     low = (a["body"] + a["title"]).lower()
     for b in BANNED:
         if b in low:

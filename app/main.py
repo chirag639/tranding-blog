@@ -44,7 +44,7 @@ async def lifespan(_app):
     threading.Thread(target=views.loop, daemon=True).start()
     threading.Thread(target=popular_loop, daemon=True).start()
     from . import quality
-    threading.Thread(target=quality.audit, args=(store,), daemon=True).start()
+    threading.Thread(target=lambda: (quality.audit(store), quality.cleanup_dec25(store)), daemon=True).start()
     log(f"App ready — storage: {store.kind}")
     yield
 
@@ -552,7 +552,7 @@ def lang_page(request: Request, lang: str, page: int = 1):
     code, heading, desc = LANG_PAGES[lang]
     items = [p for p in posts if (p.get("lang") or s.get("language", "hi")) == code]
     out = blog.render_list(s, base_url(request, s), posts, items, f"/{lang}/", page, heading,
-                           f"{desc} — {s['site_name']}")
+                           f"{desc} — {s['site_name']}", page_lang=code)
     return html(out) if out else not_found(request)
 
 

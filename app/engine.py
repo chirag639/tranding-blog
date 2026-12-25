@@ -1,4 +1,5 @@
 """The agent team + 24x7 scheduler + live state for the dashboard."""
+import re
 import os
 import threading
 import time
@@ -21,6 +22,21 @@ AGENTS = [
 ]
 STRONG_BLOCK = ["death", "dies", "died", "killed", "murder", "rape", "suicide", "मौत", "निधन", "हत्या", "आत्महत्या"]
 INSTANCE = uuid.uuid4().hex[:8]
+
+
+GAMBLING = re.compile(r"\w*xxchange|sky\s?exch|dafabet|1xbet|betway|parimatch|4rabet|fun88|lotus365|mahadev (?:book|app)|"
+                      r"\bbetting\b|\bcasino\b|\bsatta\b|सट्टा|सट्टेबाज", re.I)
+
+
+def pick_sources(news, n=6):
+    """Sources shown under an article: real publisher links first, one link per outlet."""
+    out, seen = [], set()
+    for x in sorted((x for x in news if x.get("url")), key=lambda x: "news.google.com" in x["url"]):
+        k = (x.get("source") or x["url"]).strip().lower()
+        if k not in seen:
+            seen.add(k)
+            out.append({"title": x["title"], "url": x["url"], "source": x.get("source", "")})
+    return out[:n]
 
 
 class Engine:
@@ -239,6 +255,10 @@ class Engine:
                 self._topic(t, "skipped", "भरोसेमंद न्यूज़ कवरेज कम है")
                 self._cover(name, ts, "thin")
                 continue
+            if GAMBLING.search(" ".join([name] + [n["title"] for n in r["news"]])):
+                self._topic(t, "skipped", "सट्टा/बेटिंग से जुड़ी खबर (AdSense-safe नहीं)")
+                self._cover(name, ts, "thin")
+                continue
             self.flow("researcher", "writer", f"{len(r['news'])} सोर्स + {len(r['full_texts'])} पूरे आर्टिकल")
 
             # ---- one article per language, all from the same research
@@ -304,7 +324,7 @@ class Engine:
             suffix = {"en": "", "hi": "-hindi", "hinglish": "-hinglish"}
             group = uuid.uuid4().hex[:10]
             slugs = {lang: self._unique_slug(base + suffix[lang]) for lang in arts}
-            sources = [{"title": n["title"], "url": n["url"], "source": n.get("source", "")} for n in r["news"][:6] if n.get("url")]
+            sources = pick_sources(r["news"])
             for lang, a in arts.items():
                 if not manual and self.posts_today() >= s["max_posts_per_day"]:
                     self.emit("publisher", "आज की पोस्ट लिमिट पूरी — बाकी भाषा नहीं डाली", "warn")

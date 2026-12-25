@@ -27,6 +27,18 @@ def fmt_date(iso, lang="hi"):
 
 
 env.filters["date"] = fmt_date
+
+
+def card_thumb(p, base):
+    """Small picture for cards. Unscaled PNG originals can be over 1 MB, so those use our own title card."""
+    imgs = p.get("images") or []
+    url = (imgs[0].get("thumb") or imgs[0].get("url") or "") if imgs else ""
+    if not url or ("/thumb/" not in url and ".png" in url.lower()):
+        return f"{base}/og/{p['slug']}.jpg"
+    return url.replace("/960px-", "/500px-") if "wikimedia.org" in url else url
+
+
+env.filters["card_thumb"] = card_thumb
 env.filters["tojson_ld"] = lambda d: json.dumps(d, ensure_ascii=False).replace("</", "<\\/")
 
 
@@ -200,6 +212,22 @@ def _pretty(t):
 WORDS = re.compile(r"[\w\u0900-\u097F]+")   # keeps Hindi words whole (\w alone splits them at vowel signs)
 
 
+_WORD_INDEX = {"key": None, "rows": []}
+
+
+def _word_index(posts):
+    """(slug, title words, title+tag words) for the newest posts. Built once, reused until a post changes."""
+    top = posts[:300]
+    key = tuple((p["slug"], p["title"], tuple(p.get("tags", []))) for p in top)
+    if _WORD_INDEX["key"] != key:
+        rows = []
+        for p in top:
+            title = set(WORDS.findall(p["title"].lower()))
+            rows.append((p["slug"], title, title | set(WORDS.findall(" ".join(p.get("tags", [])).lower()))))
+        _WORD_INDEX.update(key=key, rows=rows)
+    return _WORD_INDEX["rows"]
+
+
 def _post_for(posts, topic):
     """Our newest article that best covers a trending search (None if no good match)."""
     words = [w for w in WORDS.findall(topic.lower()) if len(w) > 1 and w not in STOP]
@@ -207,13 +235,11 @@ def _post_for(posts, topic):
         return None
     need = len(words) if len(words) <= 2 else max(2, int(len(words) * 0.7 + 0.5))
     best, best_n = None, 0
-    for p in posts[:300]:
-        title = set(WORDS.findall(p["title"].lower()))
-        hay = title | set(WORDS.findall(" ".join(p.get("tags", [])).lower()))
+    for slug, title, hay in _word_index(posts):
         hits = [w for w in words if w in hay]
         n = len(hits) + sum(w in title for w in words) * 0.5      # a title match counts a bit more
         if len(hits) >= need and any(not w.isdigit() for w in hits) and n > best_n:
-            best, best_n = p["slug"], n
+            best, best_n = slug, n
     return best
 
 
@@ -225,11 +251,15 @@ def trending_tags(posts, n=12):
     from .research import DATE_TOPIC, is_generic
 
     def add(label):
+        if len(out) >= n:
+            return
         k = re.sub(r"\W+", " ", label.lower()).strip()
         if not k or k in seen or not (2 < len(k) < 60) or is_generic(label) or DATE_TOPIC.search(label):
             return
         seen.add(k)
-        out.append({"label": _pretty(label), "slug": _post_for(posts, label)})
+        slug = _post_for(posts, label)
+        if slug:      # no article yet = the link would open an empty search page
+            out.append({"label": _pretty(label), "slug": slug})
 
     for t in LIVE_TRENDS["topics"]:
         add(t)
@@ -364,7 +394,7 @@ def home_sections(s, posts, shown, n=4):
     return out
 
 
-def render_list(s, base, posts, items, path, page, heading, desc, noindex=False, query=None):
+def render_list(s, base, posts, items, path, page, heading, desc, noindex=False, query=None, page_lang=None):
     per = s["posts_per_page"]
     pages = max(1, -(-len(items) // per))
     if page > pages and not (query is not None and page == 1):
@@ -392,7 +422,7 @@ def render_list(s, base, posts, items, path, page, heading, desc, noindex=False,
             desc = f"{desc} (पेज {page})"
     desc = desc[:158].rsplit(" ", 1)[0] + "…" if len(desc) > 160 else desc
     return env.get_template("list.html").render(
-        **c, posts=chunk, heading=heading, title=title,
+        **c, page_lang=page_lang, posts=chunk, heading=heading, title=title,
         description=desc, url=base + page_path, page=page, pages=pages, path=path, og_type="website",
         is_home=is_home, image=f"{base}/og-default.jpg", noindex=noindex, query=query,
         sections=home_sections(s, posts, chunk) if is_home else [],
