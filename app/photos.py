@@ -183,37 +183,58 @@ def fits(photo, query, context):
 SOURCES = (_commons, _openverse, _pexels)
 
 
-# Generic but honest scenes, shown with the label "प्रतीकात्मक तस्वीर" (representational photo).
-GENERIC = {
-    "news": ["newspapers stack", "newspaper reading"], "sports": ["cricket ball", "stadium floodlights"],
-    "entertainment": ["cinema seats", "film camera"], "tech": ["smartphone hand", "laptop keyboard"],
-    "business": ["indian rupee", "calculator money"], "education": ["students classroom", "exam pencil"],
-    "lifestyle": ["tea cup", "flowers garden"], "world": ["globe", "world newspapers"],
-}
+# Subject photos: the main picture of ONE fixed Wikipedia article (an object, never a person), shown with the label
+# "प्रतीकात्मक तस्वीर". A free search for "newspaper" once returned a historical portrait, so nothing is searched here.
+SUBJECTS = [(re.compile(rx, re.I), article) for rx, article in (
+    (r"cricket|\bipl\b|t20|\bodi\b|\bbbl\b|\bpsl\b|bcci|vijay hazare|ranji|wicket|क्रिकेट|विकेट|रन बना", "Cricket ball"),
+    (r"boxing|boxer|बॉक्सिंग|मुक्केबाज़", "Boxing glove"),
+    (r"football|fifa|premier league|\buefa\b|फुटबॉल|फ़ुटबॉल", "Ball (association football)"),
+    (r"\bfog\b|कोहरा|कोहरे|धुंध", "Fog"),
+    (r"cyber|hack|phishing|साइबर|हैक", "Computer keyboard"),
+    (r"gold|सोना|सोने|गोल्ड", "Gold bar"),
+    (r"\bipo\b|sensex|nifty|\bsebi\b|stock|share market|शेयर|आईपीओ", "Bombay Stock Exchange"),
+    (r"\bgst\b|\btax\b|\bfd\b|\bbank\b|salary|loan|बैंक|टैक्स|ब्याज|वेतन", "Automated teller machine"),
+    (r"box office|\bott\b|hotstar|netflix|movie|film|trailer|फ़िल्म|फिल्म|सिनेमा|रिलीज़", "Movie theater"),
+    (r"smartphone|iphone|galaxy|oppo|vivo|redmi|oneplus|स्मार्टफोन|मोबाइल", "Smartphone"),
+    (r"openai|chatgpt|claude|gemini|oracle|\bai\b|artificial|एआई", "Data center"),
+    (r"exam|result|admit card|score ?card|\bcat\b|\brrb\b|\bssc\b|\bcbse\b|परीक्षा|रिजल्ट|परिणाम जारी", "Pencil"),
+    (r"supermoon|cold moon|full moon|सुपरमून|पूर्णिमा", "Full moon"),
+    (r"rain|monsoon|cyclone|बारिश|मानसून|तूफान", "Rain"),
+)]
+ALIASES = {"pm modi": "Narendra Modi", "modi": "Narendra Modi", "rahul gandhi": "Rahul Gandhi", "rohit": "Rohit Sharma",
+           "virat": "Virat Kohli", "gambhir": "Gautam Gambhir", "gavaskar": "Sunil Gavaskar", "ongc": "Oil and Natural Gas Corporation"}
 
 
-CRICKET = re.compile(r"cricket|\bipl\b|\bt20|\bodi\b|bcci|wicket|क्रिकेट|विकेट|टी20", re.I)
-
-
-def generic_photo(category, used, lang="hi", context=""):
-    """One representational photo for the category, clearly labelled as such."""
-    phrases = GENERIC.get(category) or GENERIC["news"]
-    if category == "sports" and not CRICKET.search(context or ""):
-        phrases = ["running track", "sports shoes"]
-    for q in phrases:
-        for source in SOURCES:
-            try:
-                found = [p for p in source(q, 6) if fits(p, q, q)]
-            except Exception as e:
-                log(f"  फ़ोटो सर्च फेल ({source.__name__[1:]}): {str(e)[:120]}")
-                continue
-            fresh = [p for p in found if p["id"] not in used] or found
-            if fresh:
-                p = dict(fresh[0])
-                p["alt"] = "Representational photo" if lang == "en" else "प्रतीकात्मक तस्वीर"
-                p["generic"] = True
-                return p
+def subject_photo(text, lang="hi"):
+    """A labelled photo of the story's subject (a cricket ball, fog, an ATM ...), or None."""
+    for rx, article in SUBJECTS:
+        if rx.search(text or ""):
+            lead = wikipedia_lead(article, "en")
+            if lead and not BAD_TITLE.search(lead.get("title") or ""):
+                lead["alt"] = "Representational photo" if lang == "en" else "प्रतीकात्मक तस्वीर"
+                lead["generic"] = True
+                return lead
+            return None
     return None
+
+
+def title_names(title):
+    """English names written in the headline: "Karan Johar ने CarryMinati को" -> ["Karan Johar", "CarryMinati"]."""
+    names = re.findall(r"\b[A-Z][A-Za-z.]+(?:\s+(?:of|the|and|&|[A-Z][A-Za-z.]+))*\s+[A-Z][A-Za-z.]+\b|\b[A-Z][a-z]+[A-Z][A-Za-z]+\b", title or "")
+    low = (title or "").lower()
+    out = [full for short, full in ALIASES.items() if re.search(rf"\b{re.escape(short)}\b", low)]
+    for x in names:
+        out += [y.strip() for y in re.split(r"\s+vs?\.?\s+", x) if y.strip()]
+        w = x.split()
+        if len(w) > 2 and w[1][:1].isupper():      # "Anil Kapoor Dragon First Look" -> also "Anil Kapoor"
+            out.append(" ".join(w[:2]))
+    return list(dict.fromkeys(ALIASES.get(x.lower(), x) for x in out))[:6]
+
+
+def _same_name(lead, name):
+    """The Wikipedia page is exactly the person/thing in the headline, not something similar."""
+    strip = lambda s: {w for w in _words(re.sub(r"\(.*?\)", " ", s or ""))}
+    return bool(strip(name)) and strip(lead.get("wiki_title")) == strip(name)
 
 
 JUDGE_SYSTEM = "You are the photo editor of an Indian news site. You are strict: a wrong photo is worse than no photo."
@@ -260,10 +281,11 @@ def story_names(story):
     return [x.strip(" -*•\"'.0123456789") for x in out.splitlines() if 2 < len(x.strip()) < 60][:4]
 
 
-def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), context="", category="news", extra=()):
+def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), context="", category="news", extra=(), title="", use_ai=True):
     """Photos that really match the story: collect candidates (Wikipedia photo of each main name and of the topic, then
-    scene photos for the writer's phrases), let the AI photo editor accept or reject each one, and if nothing fits use one
-    generic photo labelled "प्रतीकात्मक तस्वीर". queries: [(english_search_phrase, alt_text)]. Returns up to n photos."""
+    scene photos for the writer's phrases) and let the AI photo editor accept or reject each one. The exact person/company
+    named in the headline is always trusted. If nothing fits: a labelled subject photo, else no photo (the page then
+    shows the title card). queries: [(english_search_phrase, alt_text)]. Returns up to n photos."""
     if n <= 0:
         return []
     used = set(used_ids)
@@ -275,12 +297,17 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), con
             ids.add(p["id"])
             cands.append(p)
 
-    for name in [e for e in (entities or []) if e][:4]:      # the same player's photo may repeat across posts
+    trusted = []
+    in_title = title_names(title)
+    names = list(dict.fromkeys(in_title + [e for e in (entities or []) if e][:4]))
+    for name in names[:7]:                                   # the same player's photo may repeat across posts
         lead = wikipedia_lead(name, "en")
-        if lead:
+        if lead and lead["id"] not in ids and not BAD_TITLE.search(lead.get("title") or ""):
             lead["alt"] = lead.get("wiki_title") or name
             add(lead)
-    if topic and len(topic.split()) > 1:                     # one-word topics ("District") are too vague
+            if name in in_title and _same_name(lead, name):
+                trusted.append(lead)
+    if use_ai and topic and len(topic.split()) > 1:                     # one-word topics ("District") are too vague
         lead = wikipedia_lead(topic, lang)
         if lead and not geo.foreign_places(lead.get("meta", "") + " " + lead.get("wiki_title", "")) - geo.foreign_places(context):
             lead["alt"] = lead.get("wiki_title") or topic
@@ -288,7 +315,7 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), con
     for p in extra:
         add(p)
     label = "Representational photo" if lang == "en" else "प्रतीकात्मक तस्वीर"
-    for q, alt in queries:
+    for q, alt in (queries if use_ai else []):
         got = 0
         for source in SOURCES:
             if got >= 4 or len(cands) >= 14:
@@ -302,16 +329,16 @@ def find_images(queries, n, used_ids=(), topic=None, lang="hi", entities=(), con
                 p["alt"] = f"{label}: {alt}" if alt else label
                 add(p)
             got += len(found)
-    picked = []
-    if cands:
+    judged = []
+    if use_ai and cands:
         try:
-            picked = judge(context, cands)[:n]
-            log(f"  🖼️ फ़ोटो एडिटर: {len(cands)} में से {len(picked)} सही लगीं")
-        except Exception as e:      # AI not available: only photos of the story's own names are safe
+            judged = judge(f"{title}\n{context}", cands)
+            log(f"  🖼️ फ़ोटो एडिटर: {len(cands)} में से {len(judged)} सही लगीं")
+        except Exception as e:      # AI not available: only photos of the names in the headline are safe
             log(f"  फ़ोटो एडिटर उपलब्ध नहीं ({str(e)[:80]})")
-            picked = [p for p in cands if p.get("wiki_title")][:n]
+    picked = (trusted + [p for p in judged if p not in trusted])[:n]
     if not picked:
-        g = generic_photo(category, used, lang, context)
+        g = subject_photo(f"{title} {topic or ''}", lang)
         if g:
             picked.append(g)
     return picked

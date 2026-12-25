@@ -298,7 +298,7 @@ class Engine:
                 try:
                     ref = arts.get("en") or first
                     images = photos.find_images(queries, s["images_per_post"], used, topic=name, lang=s["language"],
-                                                entities=entities, category=first["category"], context=" ".join(
+                                                entities=entities, category=first["category"], title=ref.get("title", ""), context=" ".join(
                                                     [name, ref.get("title", ""), ref.get("body", "")[:4000]]
                                                     + [n["title"] for n in r["news"][:6]]))
                 except Exception as e:

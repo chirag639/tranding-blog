@@ -158,46 +158,38 @@ def upgrade_dec25(store):
         log(f"quality upgrade failed: {e}")
 
 
-REPHOTO_KEY = "rephoto_2026_12_25"
-REPHOTO_POSTS = 40
+REPHOTO_KEY = "rephoto_v2_2026_12_25"
+REPHOTO_POSTS = 80
 
 
 def rephoto_dec25(store):
-    """Go through the newest posts once: the photo editor keeps, replaces or adds photos. Resumes after a restart."""
+    """Once, for the newest posts: only the exact person/company in the headline, or a labelled subject photo.
+    No free search and no AI here. Posts without a safe photo show their title card. Resumes after a restart."""
     from . import photos
     try:
         st = store.get(REPHOTO_KEY) or {"done": []}
         if st.get("finished"):
             return
-        seen, groups, changed = set(st["done"]), {}, 0
+        seen, groups = set(st["done"]), {}
         for p in store.public_posts()[:REPHOTO_POSTS]:
             if p["slug"] in seen:
                 continue
-            story = " ".join([p.get("title", ""), p.get("excerpt") or p.get("description", ""), p.get("topic", "")])
-            try:
-                if p.get("group") and p["group"] in groups:       # other language version: same photos
-                    new = groups[p["group"]]
-                else:
-                    names = p.get("entities") or photos.story_names(story + " " + p.get("body", "")[:500])
-                    bad = WRONG_PHOTOS.get(p["slug"], "\0")
-                    old = [i for i in p.get("images") or [] if bad not in str(i).lower().replace(" ", "_") and i.get("title")]
-                    used = {i["id"] for q in store.posts()[:300] if q["slug"] != p["slug"] for i in (q.get("images") or [])}
-                    new = photos.find_images(p.get("image_queries") or [], 2, used, topic=p.get("topic"),
-                                             lang=p.get("lang") or "hi", entities=names, category=p.get("category", "news"),
-                                             context=story, extra=old)
-                    new = [{k: v for k, v in i.items() if k != "meta"} for i in new]
-                    groups[p.get("group")] = new
-                cur = store.post(p["slug"])
-                if cur and new:
-                    cur["images"] = new
-                    store.save_post(cur)
-                    changed += 1
-                st["done"].append(p["slug"])
-                store.put(REPHOTO_KEY, st)
-            except Exception as e:
-                log(f"  फ़ोटो सुधार रुका ({p['slug']}): {str(e)[:100]}")
+            g = p.get("group")
+            if g and g in groups:
+                new = groups[g]
+            else:
+                new = photos.find_images([], 2, topic=p.get("topic"), lang=p.get("lang") or "hi", title=p.get("title", ""),
+                                         context=p.get("title", ""), use_ai=False)
+                new = [{k: v for k, v in i.items() if k != "meta"} for i in new]
+                groups[g] = new
+            cur = store.post(p["slug"])
+            if cur:
+                cur["images"] = new
+                store.save_post(cur)
+            st["done"].append(p["slug"])
+            store.put(REPHOTO_KEY, st)
         st["finished"] = True
         store.put(REPHOTO_KEY, st)
-        log(f"🖼️ {changed} लेखों की फ़ोटो जाँची/सुधारी")
+        log(f"🖼️ {len(st['done'])} लेखों की फ़ोटो दोबारा जाँची")
     except Exception as e:
         log(f"rephoto failed: {e}")
