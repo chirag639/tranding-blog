@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timedelta
 from email.utils import format_datetime
 from functools import lru_cache
+from urllib.parse import quote
 from xml.sax.saxutils import escape
 
 import markdown
@@ -279,6 +280,59 @@ def trending_tags(posts, n=12):
     return out[:n]
 
 
+def tag_slug(tag):
+    """URL part for a topic page: 'IND vs AUS' -> 'ind-vs-aus', 'मौसम अपडेट' -> 'मौसम-अपडेट'."""
+    return re.sub(r"[^0-9a-z\u0900-\u097F]+", "-", (tag or "").strip().lower())[:60].strip("-")
+
+
+TOPIC_MIN = 3    # a topic page is shown to Google only when it has at least this many articles
+
+
+def topic_posts(posts, slug):
+    """Articles tagged with a topic, newest first, and the topic's display name."""
+    items, names = [], {}
+    for p in posts[:1500]:
+        for t in p.get("tags", []):
+            if tag_slug(t) == slug:
+                items.append(p)
+                names[t.strip()] = names.get(t.strip(), 0) + 1
+                break
+    name = max(names.items(), key=lambda kv: kv[1])[0] if names else slug.replace("-", " ")
+    return items, _pretty(name)
+
+
+_TOPIC_CACHE = {"key": None, "val": {}}
+
+
+def topic_index(posts, min_posts=TOPIC_MIN):
+    """{slug: (count, newest date)} for topics worth showing to Google: enough articles, and not just a
+    longer name for the same articles as another topic ("gta 6" and "gta 6 news" -> only "gta 6")."""
+    key = (len(posts), posts[0]["slug"] if posts else "", posts[0].get("updated", "") if posts else "", min_posts)
+    if _TOPIC_CACHE["key"] == key:
+        return _TOPIC_CACHE["val"]
+    sets, dates = {}, {}
+    for p in posts[:1500]:
+        if p.get("lang") == "hinglish":
+            continue
+        for t in dict.fromkeys(tag_slug(x) for x in p.get("tags", [])):
+            if t:
+                sets.setdefault(t, set()).add(p["slug"])
+                dates[t] = max(dates.get(t, ""), p.get("updated", p["date"]))
+    best = {}
+    for t, members in sets.items():
+        if len(members) < min_posts:
+            continue
+        k = frozenset(members)
+        if k not in best or (len(t), t) < (len(best[k]), best[k]):
+            best[k] = t
+    out = {t: (len(sets[t]), dates[t]) for t in best.values()}
+    _TOPIC_CACHE.update(key=key, val=out)
+    return out
+
+
+env.filters["tag_slug"] = tag_slug
+
+
 def seo_keywords(trending, extra=()):
     words, seen = [], set()
     for w in list(extra) + [t["label"] for t in trending]:
@@ -338,6 +392,24 @@ def language_links(p, posts_by_slug):
     return out, (hreflangs if len(hreflangs) > 1 else [])
 
 
+def news_org(s, base):
+    """Who publishes the site, for Google (News/Top stories, knowledge panel): name, logo, trust pages, profiles."""
+    org = {"@type": "NewsMediaOrganization", "name": s["site_name"], "url": base + "/",
+           "logo": {"@type": "ImageObject", "url": f"{base}/logo.png", "width": 512, "height": 512},
+           "publishingPrinciples": f"{base}/editorial-policy/", "correctionsPolicy": f"{base}/editorial-policy/",
+           "ethicsPolicy": f"{base}/editorial-policy/", "actionableFeedbackPolicy": f"{base}/contact/"}
+    if s.get("publisher_name"):
+        org["founder"] = {"@type": "Person", "name": s["publisher_name"], "url": f"{base}/about/#publisher"}
+    if s.get("contact_email"):
+        org["email"] = s["contact_email"]
+        org["contactPoint"] = {"@type": "ContactPoint", "contactType": "customer support", "email": s["contact_email"],
+                               "url": f"{base}/contact/"}
+    same = [u.strip() for u in (s.get("social_profiles") or []) if isinstance(u, str) and u.strip().startswith("https://")]
+    if same:
+        org["sameAs"] = same[:10]
+    return org
+
+
 def render_post(s, base, posts, p):
     cat_name = s["categories"].get(p["category"], p["category"])
     body_html, toc = md_to_html(p["body"])
@@ -345,12 +417,7 @@ def render_post(s, base, posts, p):
     body_html = inject_ads(inject_video(inject_photos(body_html, imgs[1:]), p.get("video")), s)
     url, card = f"{base}/{p['slug']}/", f"{base}/og/{p['slug']}.jpg"
     image = imgs[0]["url"] if imgs else card
-    publisher = {"@type": "Organization", "name": s["site_name"], "url": base + "/",
-                 "logo": {"@type": "ImageObject", "url": f"{base}/logo.png", "width": 512, "height": 512}}
-    if s.get("publisher_name"):
-        publisher["founder"] = {"@type": "Person", "name": s["publisher_name"], "url": f"{base}/about/#publisher"}
-    if s.get("contact_email"):
-        publisher["email"] = s["contact_email"]
+    publisher = news_org(s, base)
     lang = p.get("lang") or s.get("language", "hi")
     T = LABELS.get(lang, LABELS["hi"])
     srcs = p.get("sources") or []
@@ -360,16 +427,20 @@ def render_post(s, base, posts, p):
         how.append(T["how_trend"].format(t=f"{p['traffic']:,}"))
     how.append(T["how_ai"])
     ld = [{"@context": "https://schema.org", "@type": "NewsArticle", "headline": p["title"][:110],
-           "description": p["description"], "image": [i["url"] for i in imgs[:3]] + [card], "datePublished": p["date"],
+           "description": p["description"], "datePublished": p["date"],
+           "image": [i["url"] for i in imgs[:3]] + [f"{base}/og/{p['slug']}-{r}.jpg" for r in ("16x9", "4x3", "1x1")],
+           "thumbnailUrl": card,
            "dateModified": p.get("updated", p["date"]), "inLanguage": LANG_META.get(p.get("lang") or s["language"], (s["language"],))[0], "mainEntityOfPage": url,
            "keywords": ", ".join(p.get("tags", [])), "articleSection": cat_name,
            "author": {"@type": "Organization", "name": s["author"]["name"], "url": f"{base}/about/"},
            "publisher": publisher, "isBasedOn": [x["url"] for x in srcs[:6] if x.get("url")],
            "isAccessibleForFree": True},
           {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
-              {"@type": "ListItem", "position": 1, "name": "होम", "item": base + "/"},
+              {"@type": "ListItem", "position": 1, "name": T["home"], "item": base + "/"},
               {"@type": "ListItem", "position": 2, "name": cat_name, "item": f"{base}/category/{p['category']}/"},
               {"@type": "ListItem", "position": 3, "name": p["title"], "item": url}]}]
+    if p.get("word_count"):
+        ld[0]["wordCount"] = p["word_count"]
     if p.get("faq"):
         ld.append({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
             {"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}}
@@ -431,7 +502,8 @@ def render_list(s, base, posts, items, path, page, heading, desc, noindex=False,
         ld=[{"@context": "https://schema.org", "@type": "WebSite", "name": s["site_name"], "url": base + "/",
              "inLanguage": s["language"], "keywords": c["keywords"],
              "potentialAction": {"@type": "SearchAction", "target": base + "/search/?q={search_term_string}",
-                                 "query-input": "required name=search_term_string"}}] if path == "/" else [])
+                                 "query-input": "required name=search_term_string"}},
+            {"@context": "https://schema.org", **news_org(s, base)}] if path == "/" else [])
 
 
 PAGE_DESC = {
@@ -463,13 +535,30 @@ def render_404(s, base, posts):
 
 
 def sitemap(s, base, posts):
-    urls = [(base + "/", posts[0]["updated"] if posts else None)]
-    urls += [(f"{base}/{p['slug']}/", p.get("updated", p["date"])) for p in posts if p.get("lang") != "hinglish"]
-    urls += [(f"{base}/category/{k}/", None) for k in s["categories"]]
-    urls += [(f"{base}/{k}/", None) for k in ("latest", "hindi", "english")]
-    urls += [(f"{base}/{k}/", None) for k in static_pages(s)]
-    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
-    out += [f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{lm}</lastmod>" if lm else "") + "</url>" for u, lm in urls]
+    """All public pages; every article also lists its photos (Google Images / Discover pick them up faster)."""
+    pub = [p for p in posts if p.get("lang") != "hinglish"]
+    last = lambda items: max((p.get("updated", p["date"]) for p in items), default=None)
+    newest_cat = {}
+    for p in pub:
+        d = p.get("updated", p["date"])
+        if d > newest_cat.get(p["category"], ""):
+            newest_cat[p["category"]] = d
+    urls = [(base + "/", last(pub[:20]), [])]
+    for p in pub:
+        imgs = [i["url"] for i in (p.get("images") or [])[:3] if i.get("url")] + [f"{base}/og/{p['slug']}.jpg"]
+        urls.append((f"{base}/{p['slug']}/", p.get("updated", p["date"]), imgs))
+    urls += [(f"{base}/category/{k}/", newest_cat.get(k), []) for k in s["categories"]]
+    urls += [(f"{base}/latest/", last(pub[:20]), [])]
+    urls += [(f"{base}/{k}/", last([p for p in pub if (p.get("lang") or s.get("language", "hi")) == code][:20]), [])
+             for k, code in (("hindi", "hi"), ("english", "en"))]
+    urls += [(f"{base}/topic/{quote(k)}/", d, []) for k, (_, d) in topic_index(pub).items()]
+    urls += [(f"{base}/{k}/", None, []) for k in static_pages(s)]
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+           'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">']
+    for u, lm, imgs in urls:
+        out.append(f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{lm}</lastmod>" if lm else "")
+                   + "".join(f"<image:image><image:loc>{escape(i)}</image:loc></image:image>" for i in imgs) + "</url>")
     return "\n".join(out + ["</urlset>"])
 
 
@@ -486,13 +575,28 @@ def news_sitemap(s, base, posts):
     return "\n".join(out + ["</urlset>"])
 
 
+WEBSUB_HUB = "https://pubsubhubbub.appspot.com/"   # Google's free WebSub hub: tells feed readers/Google about new posts at once
+
+
 def rss(s, base, posts):
-    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>',
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/"><channel>',
            f"<title>{escape(s['site_name'])}</title><link>{base}/</link>",
            f"<description>{escape(s['site_tagline'])}</description><language>{s['language']}</language>",
-           f'<atom:link href="{base}/feed.xml" rel="self" type="application/rss+xml"/>']
+           f'<atom:link href="{base}/feed.xml" rel="self" type="application/rss+xml"/>',
+           f'<atom:link href="{WEBSUB_HUB}" rel="hub"/>',
+           f"<image><url>{base}/logo.png</url><title>{escape(s['site_name'])}</title><link>{base}/</link></image>"]
+    if posts:
+        out.append(f"<lastBuildDate>{format_datetime(datetime.fromisoformat(posts[0].get('updated', posts[0]['date'])))}</lastBuildDate>")
     for p in posts[:50]:
+        if p.get("lang") == "hinglish":
+            continue
+        imgs = p.get("images") or []
+        pic = imgs[0]["url"] if imgs and imgs[0].get("url") else f"{base}/og/{p['slug']}.jpg"
+        cat = s["categories"].get(p["category"], p["category"])
         out.append(f"<item><title>{escape(p['title'])}</title><link>{base}/{p['slug']}/</link>"
                    f"<guid>{base}/{p['slug']}/</guid><pubDate>{format_datetime(datetime.fromisoformat(p['date']))}</pubDate>"
-                   f"<description>{escape(p.get('excerpt') or p['description'])}</description></item>")
+                   f"<category>{escape(cat)}</category>"
+                   f"<description>{escape(p.get('excerpt') or p['description'])}</description>"
+                   f'<media:content url="{escape(pic)}" medium="image"/></item>')
     return "\n".join(out + ["</channel></rss>"])

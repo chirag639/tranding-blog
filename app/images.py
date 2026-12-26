@@ -49,8 +49,11 @@ def _wrap(draw, text, font, width):
     return lines
 
 
-def make_og(title: str, category: str, site_name: str, out: Path):
-    W, H = 1200, 630
+SIZES = {"": (1200, 630), "1x1": (1200, 1200), "4x3": (1200, 900), "16x9": (1200, 675)}   # Google Article image ratios
+
+
+def make_og(title: str, category: str, site_name: str, out: Path, size: str = ""):
+    W, H = SIZES.get(size, SIZES[""])
     h = int(hashlib.md5(title.encode()).hexdigest(), 16)
     c1, c2 = PALETTES[h % len(PALETTES)]
     # diagonal gradient, drawn small and scaled up (fast)
@@ -69,18 +72,19 @@ def make_og(title: str, category: str, site_name: str, out: Path):
     d.rounded_rectangle((70, 60, 70 + d.textlength(category, font=tag) + 44, 116), 28, fill=(255, 255, 255))
     d.text((92, 66), category, font=tag, fill=c1)
 
-    size = 68
-    while size > 40:
-        f = _font(size)
+    max_lines = 4 if H < 800 else (5 if H < 1000 else 8)
+    fs = 68 if H < 800 else 76
+    while fs > 40:
+        f = _font(fs)
         lines = _wrap(d, title, f, W - 140)
-        if len(lines) <= 4:
+        if len(lines) <= max_lines:
             break
-        size -= 6
-    lines = lines[:4]
-    y = 160 + (4 - len(lines)) * size * 0.35
+        fs -= 6
+    lines = lines[:max_lines]
+    y = 160 + (max_lines - len(lines)) * fs * 0.35 + (H - 630) * 0.25
     for ln in lines:
         d.text((70, y), ln, font=f, fill=(255, 255, 255))
-        y += size * 1.35
+        y += fs * 1.35
 
     d.rectangle((0, H - 70, W, H), fill=(0, 0, 0))
     d.text((70, H - 58), site_name, font=_font(32), fill=(255, 255, 255))

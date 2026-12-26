@@ -83,6 +83,13 @@ Render फ्री सर्विस 15 मिनट तक कोई visit �
   - **AdSense Publisher ID** और ऐड स्लॉट
   - Search Console, Bing, Analytics, IndexNow
 
+## 🔎 SEO में पहले से क्या-क्या लगा है
+- `sitemap.xml` (हर लेख की फ़ोटो के साथ — Google Images/Discover के लिए), `news-sitemap.xml` (पिछले 48 घंटे), `feed.xml` (RSS, फ़ोटो के साथ)
+- हर लेख में NewsArticle + Breadcrumb + FAQ structured data; Google के बताए 16:9, 4:3 और 1:1 साइज़ की फ़ीचर्ड इमेज (`/og/<slug>-1x1.jpg` वगैरह)
+- होम पेज पर NewsMediaOrganization (लोगो, एडिटोरियल पॉलिसी, संपर्क, सोशल पेज) — डैशबोर्ड → साइट और ऐड्स → "साइट के अपने सोशल पेज"
+- टॉपिक पेज `/topic/<टॉपिक>/` (बड़ी न्यूज़ साइटों जैसे): किसी टॉपिक पर 3+ लेख होने पर ही Google को दिखते हैं
+- नई पोस्ट पर Bing/Yandex को IndexNow और Google के WebSub hub को पिंग
+
 ## 💰 AdSense
 1. अपना डोमेन खरीदो (जैसे `taazatrend.in`) → Render → सर्विस → **Settings → Custom Domains** में जोड़ो और DNS लगाओ
 2. डैशबोर्ड → साइट और ऐड्स → **साइट URL** में `https://taazatrend.in` डालो

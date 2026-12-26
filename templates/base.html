@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f2050">
 <title>{{ title }}{% if not is_home and title|length <= 45 %} | {{ cfg.site_name }}{% endif %}</title>
 <meta name="description" content="{{ description }}">
 {% if page_keywords %}<meta name="keywords" content="{{ page_keywords }}">{% endif %}
@@ -22,6 +23,7 @@
 <meta name="twitter:image" content="{{ image }}">
 {% block head_extra %}{% endblock %}
 <link rel="icon" href="{{ base }}/logo.png">
+<link rel="apple-touch-icon" href="{{ base }}/logo.png">
 <link rel="alternate" type="application/rss+xml" title="{{ cfg.site_name }}" href="{{ base }}/feed.xml">
 <link rel="stylesheet" href="{{ base }}/style.css?v={{ asset_v }}">
 {% if gsc %}<meta name="google-site-verification" content="{{ gsc }}">{% endif %}

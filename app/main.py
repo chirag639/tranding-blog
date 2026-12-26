@@ -339,12 +339,16 @@ def _img(path: Path, maker):
 
 @app.get("/og/{slug}.jpg")
 def og(slug: str):
+    size = ""
+    if slug.endswith(("-1x1", "-4x3", "-16x9")) and not store.post(slug):
+        slug, size = slug.rsplit("-", 1)     # square / 4:3 / 16:9 versions for Google (Top stories, Discover)
     p = store.post(slug)
     if not p:
         raise HTTPException(404)
     s = S()
-    return _img(OG_DIR / f"{slug}.jpg",
-                lambda f: make_og(p["title"], s["categories"].get(p["category"], p["category"]), s["site_name"], f))
+    name = f"{slug}-{size}.jpg" if size else f"{slug}.jpg"
+    return _img(OG_DIR / name,
+                lambda f: make_og(p["title"], s["categories"].get(p["category"], p["category"]), s["site_name"], f, size))
 
 
 def _media_post(slug):
@@ -611,6 +615,29 @@ def category(request: Request, cat: str, page: int = 1):
     name = s["categories"][cat]
     out = blog.render_list(s, base_url(request, s), posts, [p for p in posts if p["category"] == cat],
                            f"/category/{cat}/", page, name, f"{name} से जुड़ी सभी ट्रेंडिंग खबरें — {s['site_name']}")
+    return html(out) if out else not_found(request)
+
+
+@app.get("/topic/{topic}/", response_class=HTMLResponse)
+@app.get("/topic/{topic}/page/{page}/", response_class=HTMLResponse)
+def topic_page(request: Request, topic: str, page: int = 1):
+    """All articles on one topic (from the articles' tags) — like the topic pages of big news sites.
+    Shown to Google only once the topic has a few articles, so thin pages stay out of search."""
+    from urllib.parse import quote
+    s = S()
+    posts = store.public_posts()
+    slug = blog.tag_slug(topic)
+    if not slug:
+        return not_found(request)
+    if slug != topic:
+        return RedirectResponse(f"/topic/{quote(slug)}/" + (f"page/{page}/" if page > 1 else ""), 301)
+    items, name = blog.topic_posts(posts, slug)
+    if not items:
+        return not_found(request)
+    items = [p for p in items if p.get("lang") != "hinglish"] or items
+    out = blog.render_list(s, base_url(request, s), posts, items, f"/topic/{quote(slug)}/", page, name,
+                           f"{name}: {s['site_name']} पर {name} से जुड़ी सभी ताज़ा खबरें और अपडेट",
+                           noindex=slug not in blog.topic_index(posts))
     return html(out) if out else not_found(request)
 
 

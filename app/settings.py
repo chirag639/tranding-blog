@@ -52,6 +52,7 @@ DEFAULTS = {
     "ads_txt_extra": "",
     "adsterra_api_key": "",
     "social": {},
+    "social_profiles": [],      # https links of the site's own Instagram/YouTube/Facebook/X pages (shown to Google as sameAs)
     "ga_id": "",
     "google_site_verification": "",
     "bing_site_verification": "",

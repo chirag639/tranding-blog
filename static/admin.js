@@ -202,6 +202,7 @@ function fillForms(s) {
   $$("#langBoxes input").forEach(c => c.checked = (s.languages || ["hi"]).includes(c.value));
   $("#topic_queue").value = (s.topic_queue || []).join("\n");
   $("#blocked_keywords").value = (s.blocked_keywords || []).join(", ");
+  if (document.activeElement !== $("#social_profiles")) $("#social_profiles").value = (s.social_profiles || []).join(", ");
   $("#slot_top").value = s.adsense_slots?.in_article_top || ""; $("#slot_mid").value = s.adsense_slots?.in_article_middle || "";
   $("#slot_bot").value = s.adsense_slots?.in_article_bottom || "";
   $("#runPosts").value = s.posts_per_run;
@@ -501,6 +502,7 @@ $("#saveSite").onclick = () => save(SITE, {
   adsense_slots: {in_article_top: $("#slot_top").value.trim(), in_article_middle: $("#slot_mid").value.trim(), in_article_bottom: $("#slot_bot").value.trim()},
   custom_ads: Object.fromEntries(CA_KEYS.map(k => [k, $("#ca_" + k).value])),
   ads_txt_extra: $("#ads_txt_extra").value,
+  social_profiles: $("#social_profiles").value,
 }, "#savedSite");
 
 loadOverview().then(() => { pollLive(); loadViews(); });

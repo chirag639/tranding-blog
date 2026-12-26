@@ -351,6 +351,7 @@ class Engine:
             self.flow("social", "indexer", f"{len(written)} नए पेज")
             self.work("indexer", "सर्च इंजन को बता रहा है…")
             self._indexnow(s, written)
+            self._websub(s)
         elif not self.stop_flag.is_set():
             self.emit("scout", "इस रन में कोई नई पोस्ट नहीं बनी", "warn")
             if ai_dead and not manual:
@@ -471,6 +472,19 @@ class Engine:
 
     def _save_social(self, ch, changes):
         settings_mod.update(self.store, {"social": {ch: changes}}, internal=True)
+
+    def _websub(self, s):
+        """Tell Google's free WebSub hub that the feed has new posts (Google and feed readers fetch it at once)."""
+        base = self.base_url(s)
+        if not base:
+            return
+        import requests
+        from .blog import WEBSUB_HUB
+        try:
+            r = requests.post(WEBSUB_HUB, timeout=15, data={"hub.mode": "publish", "hub.url": f"{base}/feed.xml"})
+            self.emit("indexer", f"📡 Google WebSub hub को नई फ़ीड बताई (status {r.status_code})", "ok" if r.status_code < 300 else "warn")
+        except Exception as e:
+            self.emit("indexer", f"WebSub फेल: {e}", "warn")
 
     def _indexnow(self, s, slugs):
         key, base = s.get("indexnow_key"), self.base_url(s)
